@@ -9,7 +9,7 @@ from .config import Settings
 from .db import GameDatabase
 from .notion import NotionClient, NotionSyncError, sync_pending_games
 from .sync import sync_games
-from .time_analysis import analyze_pgn_time
+from .time_analysis import analyze_pgn_time, is_time_analysis_eligible
 
 
 def _export(db: GameDatabase, settings: Settings) -> list[str]:
@@ -29,14 +29,20 @@ def _export(db: GameDatabase, settings: Settings) -> list[str]:
     return [str(p) for p in (csv_path, json_path, pgn_path)]
 
 
-def _time_report(db: GameDatabase, settings: Settings) -> list[str]:
+def _time_report(db: GameDatabase, settings: Settings) -> tuple[list[str], int, int]:
     settings.export_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     reports = []
     summary_rows = []
+    excluded_daily = 0
+
     for game in db.export_rows():
+        if not is_time_analysis_eligible(game.get("time_class")):
+            excluded_daily += 1
+            continue
         if not game.get("pgn"):
             continue
+
         report = analyze_pgn_time(game["pgn"])
         report["game_url"] = game["game_url"]
         report["played_at"] = game.get("end_time")
@@ -63,7 +69,7 @@ def _time_report(db: GameDatabase, settings: Settings) -> list[str]:
             writer = csv.DictWriter(handle, fieldnames=list(summary_rows[0].keys()))
             writer.writeheader()
             writer.writerows(summary_rows)
-    return [str(json_path), str(csv_path)]
+    return [str(json_path), str(csv_path)], len(reports), excluded_daily
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -76,7 +82,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("full-sync", help="Re-fetch every available monthly archive.")
     sub.add_parser("export", help="Export local games to CSV, JSON and PGN.")
     sub.add_parser("status", help="Show local archive status.")
-    sub.add_parser("time-report", help="Analyze per-move clock data in stored PGNs.")
+    sub.add_parser("time-report", help="Analyze per-move clock data in stored non-Daily PGNs.")
     notion = sub.add_parser("notion-sync", help="Create Notion rows for collected games.")
     notion.add_argument("--limit", type=int, default=100)
     return parser
@@ -99,7 +105,8 @@ def main() -> int:
             for path in _export(db, settings):
                 print(f"  {path}")
         elif args.command == "time-report":
-            paths = _time_report(db, settings)
+            paths, analyzed, excluded_daily = _time_report(db, settings)
+            print(f"Analyzed {analyzed} games; excluded {excluded_daily} Daily Chess games.")
             print("Time analysis exported:")
             for path in paths:
                 print(f"  {path}")
