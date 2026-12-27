@@ -89,6 +89,7 @@ def analyze_pgn_time(pgn_text: str) -> dict[str, Any]:
     time_control = game.headers.get("TimeControl")
     initial, increment = _time_control(time_control)
     previous_clock: dict[str, float | None] = {"White": None, "Black": None}
+    first_move_seen = {"White": False, "Black": False}
     rows: list[MoveTime] = []
 
     for ply, node in enumerate(game.mainline(), start=1):
@@ -108,7 +109,7 @@ def analyze_pgn_time(pgn_text: str) -> dict[str, Any]:
                 if candidate >= 0:
                     elapsed = candidate
                     source = "clk_delta"
-            elif initial is not None:
+            elif not first_move_seen[color] and initial is not None:
                 candidate = initial + increment - remaining
                 if candidate >= 0:
                     elapsed = candidate
@@ -117,6 +118,7 @@ def analyze_pgn_time(pgn_text: str) -> dict[str, Any]:
         # A missing clock breaks the delta chain; never bridge across an
         # unobserved move and accidentally attribute several moves to one.
         previous_clock[color] = remaining
+        first_move_seen[color] = True
         rows.append(MoveTime(
             ply=ply,
             move_number=(ply + 1) // 2,
