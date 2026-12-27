@@ -1,0 +1,56 @@
+import unittest
+
+from chesscom_tracker.time_analysis import analyze_pgn_time
+
+
+class TimeAnalysisTests(unittest.TestCase):
+    def test_fischer_clock_delta_and_increment(self):
+        pgn = '''[Event "Test"]
+[TimeControl "600+5"]
+[Result "*"]
+
+1. e4 {[%clk 0:10:03]} e5 {[%clk 0:10:02]} 2. Nf3 {[%clk 0:10:06]} *
+'''
+        result = analyze_pgn_time(pgn)
+        moves = result["move_times"]
+        self.assertEqual(result["status"], "complete")
+        self.assertEqual(moves[0]["elapsed_seconds"], 2.0)
+        self.assertEqual(moves[1]["elapsed_seconds"], 3.0)
+        self.assertEqual(moves[2]["elapsed_seconds"], 2.0)
+
+    def test_emt_is_preferred(self):
+        pgn = '''[Event "Test"]
+[TimeControl "300"]
+[Result "*"]
+
+1. d4 {[%clk 0:04:59] [%emt 2.4]} *
+'''
+        result = analyze_pgn_time(pgn)
+        self.assertEqual(result["move_times"][0]["elapsed_seconds"], 2.4)
+        self.assertEqual(result["move_times"][0]["elapsed_source"], "emt")
+
+    def test_multi_period_clock_does_not_guess_elapsed(self):
+        pgn = '''[Event "Test"]
+[TimeControl "40/7200:3600"]
+[Result "*"]
+
+1. e4 {[%clk 1:59:58]} *
+'''
+        result = analyze_pgn_time(pgn)
+        self.assertEqual(result["status"], "partial")
+        self.assertIsNone(result["move_times"][0]["elapsed_seconds"])
+
+    def test_missing_clock_is_unavailable(self):
+        pgn = '''[Event "Test"]
+[TimeControl "600"]
+[Result "*"]
+
+1. e4 e5 *
+'''
+        result = analyze_pgn_time(pgn)
+        self.assertEqual(result["status"], "unavailable")
+        self.assertEqual(result["white"]["clock_moves"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
