@@ -51,6 +51,18 @@ class TimeAnalysisTests(unittest.TestCase):
         self.assertEqual(result["status"], "unavailable")
         self.assertEqual(result["white"]["clock_moves"], 0)
 
+    def test_clock_after_missing_first_timestamp_is_not_guessed(self):
+        pgn = '''[Event "Test"]
+[TimeControl "600+5"]
+[Result "*"]
+
+1. e4 e5 {[%clk 0:09:58]} *
+'''
+        result = analyze_pgn_time(pgn)
+        black_move = result["move_times"][1]
+        self.assertIsNone(black_move["elapsed_seconds"])
+        self.assertEqual(black_move["remaining_seconds"], 598.0)
+
 
 if __name__ == "__main__":
     unittest.main()
