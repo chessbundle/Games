@@ -1,0 +1,77 @@
+# Chess.com Tracker
+
+A local-first collector for the public games of **BundleChess**. It downloads monthly Chess.com archives through the documented PubAPI, stores raw game data and PGNs in SQLite, exports CSV/JSON/PGN, and can create rows in the existing Notion Chess Games data source.
+
+This is an independent tool and is not affiliated with or endorsed by Chess.com.
+
+## Features
+
+- Full import of every month returned by the public archive endpoint.
+- Incremental sync of unseen months and the newest two archive months.
+- Raw JSON and PGN preservation; game URL is the deduplication key.
+- Sequential requests, descriptive User-Agent, ETag/Last-Modified caching, retry and backoff.
+- CSV, JSON and combined PGN export.
+- Optional Notion page creation for games not yet synced.
+
+## Requirements and installation (Windows)
+
+Python 3.13 or later.
+
+    py -3.13 -m venv .venv
+    .\.venv\Scripts\Activate.ps1
+    python -m pip install --upgrade pip
+    python -m pip install -e .
+    Copy-Item .env.example .env
+
+Check CHESSCOM_USERNAME=bundlechess in .env. The default database is data/chesscom.sqlite3.
+
+## First import
+
+    chesscom-tracker full-sync
+    chesscom-tracker status
+    chesscom-tracker export
+
+The initial import may take some time for an account with a long history. Requests are intentionally sequential. Re-running the command is safe: games are keyed by canonical game URL and are updated rather than duplicated.
+
+Routine sync:
+
+    chesscom-tracker sync
+
+This discovers newly available archive months and refreshes the latest two months rather than downloading the full history every time.
+
+## Optional Notion sync
+
+1. Create a Notion internal integration and copy its secret into .env as NOTION_TOKEN.
+2. Share the Chess Games data source with that integration.
+3. Set NOTION_CHESS_GAMES_DATA_SOURCE_ID to the Chess Games data-source ID.
+4. Run chesscom-tracker notion-sync.
+
+The Notion property names and select options must match the Chess Games schema. The local SQLite database stores the Notion page ID after successful creation. The tool creates new pages only; it does not overwrite existing records. Never commit .env or local SQLite files.
+
+## Commands
+
+- full-sync: re-fetch all monthly archives.
+- sync: incremental collection.
+- status: local collection counts.
+- export: CSV, JSON and PGN.
+- notion-sync --limit 100: create up to 100 pending Notion rows.
+
+## Limitations
+
+- Only public games returned by PubAPI are collected.
+- Some games may have no PGN.
+- The API may provide pre-game player ratings but not a reliable post-game rating for every game; unavailable values remain blank.
+- The API may expose an accuracy field when Chess.com analysis has been run, but this is not the complete Game Review output.
+- This tool does not scrape pages or call undocumented endpoints.
+- No scheduler is installed yet. Use Windows Task Scheduler to run the sync command daily after the first full import.
+
+## Suggested Windows Task Scheduler action
+
+Program: the Python executable in .venv\Scripts\python.exe  
+Arguments: -m chesscom_tracker.cli sync  
+Start in: the chesscom-tracker project folder
+
+## Official references
+
+- PubAPI overview: https://support.chess.com/en/articles/9650547-what-is-the-pubapi-and-how-do-i-use-it
+- Monthly PGN API route: https://support.chess.com/en/articles/8705305-how-do-i-get-a-pgn-of-my-game
