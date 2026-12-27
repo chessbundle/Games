@@ -1,6 +1,9 @@
 import unittest
 
-from chesscom_tracker.time_analysis import analyze_pgn_time
+from chesscom_tracker.time_analysis import (
+    analyze_pgn_time,
+    is_time_analysis_eligible,
+)
 
 
 class TimeAnalysisTests(unittest.TestCase):
@@ -62,6 +65,16 @@ class TimeAnalysisTests(unittest.TestCase):
         white_second_move = result["move_times"][2]
         self.assertIsNone(white_second_move["elapsed_seconds"])
         self.assertEqual(white_second_move["remaining_seconds"], 590.0)
+
+    def test_daily_games_are_excluded_from_time_analysis(self):
+        self.assertFalse(is_time_analysis_eligible("daily"))
+        self.assertFalse(is_time_analysis_eligible("Daily"))
+        self.assertFalse(is_time_analysis_eligible("  DAILY  "))
+
+    def test_live_game_classes_remain_eligible(self):
+        for time_class in ("bullet", "blitz", "rapid", "classical", None, "other"):
+            with self.subTest(time_class=time_class):
+                self.assertTrue(is_time_analysis_eligible(time_class))
 
 
 if __name__ == "__main__":
