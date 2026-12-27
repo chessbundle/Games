@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chesscom-tracker"
+version = "0.1.0"
+description = "Local-first Chess.com game archive and Notion sync for BundleChess"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = ["requests>=2.32,<3", "python-dotenv>=1.0,<2"]
+
+[project.scripts]
+chesscom-tracker = "chesscom_tracker.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
