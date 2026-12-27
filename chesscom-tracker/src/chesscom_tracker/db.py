@@ -146,7 +146,7 @@ def _int(value: Any) -> int | None:
 def _normalize_result(value: Any) -> str:
     if value == "win":
         return "Win"
-    if value in {"agreed", "repetition", "stalemate", "insufficient", "50move", "timevsinsufficient"}:
+    if value in {"draw", "agreed", "repetition", "stalemate", "insufficient", "50move", "timevsinsufficient"}:
         return "Draw"
     if value in {"checkmated", "resigned", "timeout", "lose", "abandoned"}:
         return "Loss"
