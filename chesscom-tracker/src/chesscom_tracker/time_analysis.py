@@ -15,6 +15,11 @@ _EMT_RE = re.compile(r"\[%emt\s+([^\]]+)\]", re.IGNORECASE)
 _SIMPLE_TC_RE = re.compile(r"^(\d+(?:\.\d+)?)(?:\+(\d+(?:\.\d+)?))?$")
 
 
+def is_time_analysis_eligible(time_class: str | None) -> bool:
+    """Daily Chess is archived but excluded from meaningful per-move time analysis."""
+    return (time_class or "").strip().lower() != "daily"
+
+
 def _seconds(value: str) -> float | None:
     """Parse PGN clock values such as 1:23:45, 23:45, or 12.5."""
     value = value.strip()
@@ -115,8 +120,6 @@ def analyze_pgn_time(pgn_text: str) -> dict[str, Any]:
                     elapsed = candidate
                     source = "clk_initial"
 
-        # A missing clock breaks the delta chain; never bridge across an
-        # unobserved move and accidentally attribute several moves to one.
         previous_clock[color] = remaining
         first_move_seen[color] = True
         rows.append(MoveTime(
