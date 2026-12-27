@@ -11,8 +11,10 @@ This is an independent tool and is not affiliated with or endorsed by Chess.com.
 - Raw JSON and PGN preservation; game URL is the deduplication key.
 - Sequential requests, descriptive User-Agent, ETag/Last-Modified caching, retry and backoff.
 - CSV, JSON and combined PGN export.
-- Per-move clock analysis from PGN `[%clk]` and `[%emt]` annotations, with JSON detail and CSV summaries.
+- Per-move clock analysis from PGN `[%clk]` and `[%emt]` annotations, with JSON detail and CSV summaries. Daily Chess games are retained in the archive but excluded from this time analysis.
 - Optional Notion page creation for games not yet synced.
+
+This is an independent tool and is not affiliated with or endorsed by Chess.com.
 
 ## Requirements and installation (Windows)
 
@@ -47,9 +49,12 @@ Run:
 
     chesscom-tracker time-report
 
-The command reads the PGNs already stored in SQLite and creates:
-- A JSON report with each move's color, SAN, elapsed seconds, remaining seconds, and calculation source.
+The command reads PGNs already stored in SQLite, excludes games whose time class is Daily, and creates:
+- A JSON report with each eligible move's color, SAN, elapsed seconds, remaining seconds, and calculation source.
 - A CSV summary with separate White/Black totals, average and median elapsed time, maximum elapsed time, clock coverage, and minimum remaining time.
+- A console summary showing how many games were analyzed and how many Daily Chess games were excluded.
+
+Daily Chess games remain in the source archive and regular exports, but are not included in per-move time analysis because their per-move time allowance and available clock data do not support the same meaningful comparison as live games.
 
 PGN `[%emt]` annotations are preferred because they directly state elapsed time. If only `[%clk]` annotations are present, elapsed time is derived from consecutive clock readings for simple Fischer controls such as `600+5`. Multi-period controls are not guessed. Missing timestamps remain missing; the report labels coverage as complete, partial, or unavailable.
 
@@ -69,7 +74,7 @@ The Notion property names and select options must match the Chess Games schema. 
 - status: local collection counts.
 - export: CSV, JSON and PGN.
 - notion-sync --limit 100: create up to 100 pending Notion rows.
-- time-report: calculate per-move elapsed time and clock summaries from stored PGNs.
+- time-report: calculate per-move elapsed time and clock summaries from stored non-Daily PGNs.
 
 ## Limitations
 
