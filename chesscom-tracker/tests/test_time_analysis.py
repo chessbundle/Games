@@ -56,12 +56,12 @@ class TimeAnalysisTests(unittest.TestCase):
 [TimeControl "600+5"]
 [Result "*"]
 
-1. e4 e5 {[%clk 0:09:58]} *
+1. e4 e5 {[%clk 0:09:58]} 2. Nf3 {[%clk 0:09:50]} *
 '''
         result = analyze_pgn_time(pgn)
-        black_move = result["move_times"][1]
-        self.assertIsNone(black_move["elapsed_seconds"])
-        self.assertEqual(black_move["remaining_seconds"], 598.0)
+        white_second_move = result["move_times"][2]
+        self.assertIsNone(white_second_move["elapsed_seconds"])
+        self.assertEqual(white_second_move["remaining_seconds"], 590.0)
 
 
 if __name__ == "__main__":
