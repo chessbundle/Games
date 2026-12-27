@@ -10,7 +10,7 @@ This is an independent tool and is not affiliated with or endorsed by Chess.com.
 - Incremental sync of unseen months and the newest two archive months.
 - Raw JSON and PGN preservation; game URL is the deduplication key.
 - Sequential requests, descriptive User-Agent, ETag/Last-Modified caching, retry and backoff.
-- CSV, JSON and combined PGN export.
+- CSV, JSON and combined PGN export.\n- Per-move clock analysis from PGN `[%clk]` and `[%emt]` annotations, with JSON detail and CSV summaries.
 - Optional Notion page creation for games not yet synced.
 
 ## Requirements and installation (Windows)
@@ -29,7 +29,7 @@ Check CHESSCOM_USERNAME=bundlechess in .env. The default database is data/chessc
 
     chesscom-tracker full-sync
     chesscom-tracker status
-    chesscom-tracker export
+    chesscom-tracker export\n    chesscom-tracker time-report
 
 The initial import may take some time for an account with a long history. Requests are intentionally sequential. Re-running the command is safe: games are keyed by canonical game URL and are updated rather than duplicated.
 
@@ -54,12 +54,12 @@ The Notion property names and select options must match the Chess Games schema. 
 - sync: incremental collection.
 - status: local collection counts.
 - export: CSV, JSON and PGN.
-- notion-sync --limit 100: create up to 100 pending Notion rows.
+- notion-sync --limit 100: create up to 100 pending Notion rows.\n- time-report: calculate per-move elapsed time and clock summaries from stored PGNs.
 
 ## Limitations
 
 - Only public games returned by PubAPI are collected.
-- Some games may have no PGN.
+- Some games may have no PGN or no per-move clock annotations. Time analysis reports coverage and does not invent missing clock data.\n- Exact elapsed time is taken from PGN `[%emt]` when present. Otherwise it is derived from successive `[%clk]` values only for simple Fischer controls (`base+increment`). Multi-period controls are not guessed; their clock values are retained but derived elapsed times remain blank.\n- The report summarizes each side separately and includes move-level details in JSON. It does not yet write time-analysis records into Notion automatically.
 - The API may provide pre-game player ratings but not a reliable post-game rating for every game; unavailable values remain blank.
 - The API may expose an accuracy field when Chess.com analysis has been run, but this is not the complete Game Review output.
 - This tool does not scrape pages or call undocumented endpoints.
