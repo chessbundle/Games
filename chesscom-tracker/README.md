@@ -14,8 +14,6 @@ This is an independent tool and is not affiliated with or endorsed by Chess.com.
 - Per-move clock analysis from PGN `[%clk]` and `[%emt]` annotations, with JSON detail and CSV summaries. Daily Chess games are retained in the archive but excluded from this time analysis.
 - Optional Notion page creation for games not yet synced.
 
-This is an independent tool and is not affiliated with or endorsed by Chess.com.
-
 ## Requirements and installation (Windows)
 
 Python 3.13 or later.
