@@ -41,7 +41,7 @@ def sync_games(client: ChessComClient, db: GameDatabase, full: bool = False) -> 
         month_added = 0
         for game in games:
             if isinstance(game, dict):
-                if db.upsert_game(game, client.username):
+                if db.upsert_game(game, client.username, archive_url=url):
                     added += 1
                     month_added += 1
                 seen += 1
