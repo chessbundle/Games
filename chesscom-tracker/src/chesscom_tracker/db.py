@@ -31,7 +31,7 @@ class GameDatabase:
             last_fetched_at TEXT, game_count INTEGER NOT NULL DEFAULT 0
         );
         CREATE TABLE IF NOT EXISTS games (
-            game_url TEXT PRIMARY KEY, end_time INTEGER, time_class TEXT,
+            game_url TEXT PRIMARY KEY, archive_url TEXT, end_time INTEGER, time_class TEXT,
             time_control TEXT, rated INTEGER, white_username TEXT, white_rating INTEGER,
             white_result TEXT, black_username TEXT, black_rating INTEGER, black_result TEXT,
             result TEXT, my_color TEXT, opponent TEXT, opponent_rating INTEGER,
@@ -42,6 +42,9 @@ class GameDatabase:
         CREATE INDEX IF NOT EXISTS idx_games_end_time ON games(end_time);
         CREATE INDEX IF NOT EXISTS idx_games_opponent ON games(opponent);
         """)
+        columns = {row["name"] for row in self.connection.execute("PRAGMA table_info(games)")}
+        if "archive_url" not in columns:
+            self.connection.execute("ALTER TABLE games ADD COLUMN archive_url TEXT")
         self.connection.commit()
 
     def cache_headers(self, url: str) -> dict[str, str]:
@@ -79,7 +82,7 @@ class GameDatabase:
         """, (url, year, month, utc_now(), count))
         self.connection.commit()
 
-    def upsert_game(self, game: dict[str, Any], username: str) -> bool:
+    def upsert_game(self, game: dict[str, Any], username: str, archive_url: str | None = None) -> bool:
         game_url = (game.get("url") or "").rstrip("/")
         if not game_url:
             return False
@@ -94,7 +97,7 @@ class GameDatabase:
         else:
             color, opponent, opponent_rating, my_rating, result = None, None, None, None, "Unknown"
         values = (
-            game_url, game.get("end_time"), game.get("time_class"), game.get("time_control"),
+            game_url, archive_url, game.get("end_time"), game.get("time_class"), game.get("time_control"),
             int(bool(game.get("rated"))), white.get("username"), _int(white.get("rating")),
             white.get("result"), black.get("username"), _int(black.get("rating")),
             black.get("result"), result, color, opponent, _int(opponent_rating), _int(my_rating),
@@ -102,13 +105,13 @@ class GameDatabase:
             json.dumps(game, ensure_ascii=False), utc_now())
         exists = self.connection.execute("SELECT 1 FROM games WHERE game_url=?", (game_url,)).fetchone()
         self.connection.execute("""
-            INSERT INTO games(game_url,end_time,time_class,time_control,rated,white_username,
+            INSERT INTO games(game_url,archive_url,end_time,time_class,time_control,rated,white_username,
             white_rating,white_result,black_username,black_rating,black_result,result,my_color,
             opponent,opponent_rating,my_rating_before,eco_url,rules,pgn,raw_json,imported_at)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-            ON CONFLICT(game_url) DO UPDATE SET end_time=excluded.end_time,
-            time_class=excluded.time_class,time_control=excluded.time_control,rated=excluded.rated,
-            white_username=excluded.white_username,white_rating=excluded.white_rating,
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(game_url) DO UPDATE SET archive_url=excluded.archive_url,
+            end_time=excluded.end_time,time_class=excluded.time_class,time_control=excluded.time_control,
+            rated=excluded.rated,white_username=excluded.white_username,white_rating=excluded.white_rating,
             white_result=excluded.white_result,black_username=excluded.black_username,
             black_rating=excluded.black_rating,black_result=excluded.black_result,
             result=excluded.result,my_color=excluded.my_color,opponent=excluded.opponent,
