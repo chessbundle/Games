@@ -64,8 +64,8 @@ class NotionAnalysisClient:
         ]
         critical_lines.extend(
             f"{item['move_number']}{'.' if item['color'] == 'White' else '...'} "
-            f"{item['san']} — mate score transition "
-            f"(before {item.get('score_before_mate')}, after {item.get('score_after_mate')}); "
+            f"{item['san']} — {item.get('classification')}; "
+            f"best mate {item.get('best_score_mate')}, played mate {item.get('played_score_mate')}; "
             "excluded from CPL"
             for item in mate_moves
         )
@@ -124,7 +124,9 @@ class NotionAnalysisClient:
             "Limitations": {"rich_text": _rich_text(
                 "Average CPL and move-class counts refer to BundleChess's side only; opponent and "
                 "combined statistics are retained separately in Raw Output. CPL is calculated only "
-                "when both evaluations are centipawn scores; mate evaluations are reported separately. "
+                "when symmetric single-root-move candidate searches both return centipawn scores. "
+                "Mate blunders, missed mates and mate-distance losses are classified separately and "
+                "never converted to CPL. "
                 "Tracker CPL thresholds are project-defined, not Chess.com Game Review labels. "
                 "Accuracy, Brilliant, Great, and Miss are not calculated. Mainline only."
             )},
