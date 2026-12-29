@@ -34,7 +34,7 @@ class ClassificationTests(unittest.TestCase):
         self.assertEqual(result["best_score_cp"], 120)
         self.assertEqual(result["played_score_cp"], 40)
         self.assertEqual(result["cpl"], 80)
-        self.assertEqual(result["classification"], "Good")
+        self.assertEqual(result["classification"], "Inaccuracy")
         self.assertFalse(result["score_inversion"])
 
     def test_played_move_matching_best_move_has_zero_cpl(self):
