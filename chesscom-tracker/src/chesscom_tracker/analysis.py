@@ -20,9 +20,9 @@ class GameAnalysisError(RuntimeError):
     """Raised when a stored game cannot be analyzed safely."""
 
 
-def _score_cp(score: chess.engine.PovScore, color: chess.Color) -> int:
-    value = score.pov(color).score(mate_score=100_000)
-    return int(value if value is not None else 0)
+def _score_cp(score: chess.engine.PovScore, color: chess.Color) -> int | None:
+    """Return centipawns only when the engine score is not a mate score."""
+    return score.pov(color).score()
 
 
 def _score_mate(score: chess.engine.PovScore, color: chess.Color) -> int | None:
@@ -33,7 +33,11 @@ def _format_eval(score: chess.engine.PovScore) -> str:
     white_score = score.pov(chess.WHITE)
     mate = white_score.mate()
     if mate is not None:
-        return f"#{mate}" if mate > 0 else f"#-{abs(mate)}"
+        if mate > 0:
+            return f"#{mate}"
+        if mate < 0:
+            return f"#{mate}"
+        return "#0"
     cp = white_score.score()
     return f"{(cp or 0) / 100:+.2f}"
 
@@ -109,9 +113,18 @@ def analyze_game(
 
                 before_mover_cp = _score_cp(before_score, mover)
                 after_mover_cp = _score_cp(after_score, mover)
-                cpl = max(0, before_mover_cp - after_mover_cp)
-                classification = classify_cpl(cpl)
-                counts[classification] += 1
+                before_mate_mover = _score_mate(before_score, mover)
+                after_mate_mover = _score_mate(after_score, mover)
+
+                # Mate scores are not centipawns. Never coerce them into CPL.
+                if before_mover_cp is None or after_mover_cp is None:
+                    cpl = None
+                    classification = "MateEval"
+                    counts["MateEval"] += 1
+                else:
+                    cpl = max(0, before_mover_cp - after_mover_cp)
+                    classification = classify_cpl(cpl)
+                    counts[classification] += 1
 
                 row = {
                     "analysis_id": run_id,
@@ -136,12 +149,33 @@ def analyze_game(
                 move_results.append(row)
 
                 eval_tag = _format_eval(after_score)
-                note = f"[%eval {eval_tag}] SF: {classification}; CPL {cpl}; best {best_san or 'N/A'}"
+                cpl_note = f"CPL {cpl}" if cpl is not None else "CPL N/A (mate score)"
+                note = f"[%eval {eval_tag}] SF: {classification}; {cpl_note}; best {best_san or 'N/A'}"
                 pgn_node.comment = f"{pgn_node.comment} | {note}" if pgn_node.comment else note
                 current_info = after_info
 
-            cpls = [row["cpl"] for row in move_results]
-            critical = sorted(move_results, key=lambda item: item["cpl"], reverse=True)[:10]
+            valid_cpls = [row["cpl"] for row in move_results if row["cpl"] is not None]
+            critical = sorted(
+                (row for row in move_results if row["cpl"] is not None),
+                key=lambda item: item["cpl"],
+                reverse=True,
+            )[:10]
+            mate_positions = [
+                {
+                    "ply": row["ply"],
+                    "move_number": row["move_number"],
+                    "color": row["color"],
+                    "san": row["san"],
+                    "score_before_mate": row["score_before_mate"],
+                    "score_after_mate": row["score_after_mate"],
+                }
+                for row in move_results
+                if row["classification"] == "MateEval"
+            ]
+            counts_summary = {
+                name: counts.get(name, 0)
+                for name in ("Best", "Excellent", "Good", "Inaccuracy", "Mistake", "Blunder")
+            }
             summary = {
                 "game_url": game["game_url"],
                 "white": parsed.headers.get("White", "White"),
@@ -155,17 +189,18 @@ def analyze_game(
                 "hash_mb": hash_mb,
                 "positions_analyzed": len(move_results) + 1,
                 "moves_analyzed": len(move_results),
+                "cpl_moves_analyzed": len(valid_cpls),
+                "mate_eval_count": len(mate_positions),
                 "nodes": node_total,
-                "average_cpl": round(statistics.mean(cpls), 2) if cpls else None,
-                "maximum_cpl": max(cpls) if cpls else None,
-                "counts": {
-                    name: counts.get(name, 0)
-                    for name in ("Best", "Excellent", "Good", "Inaccuracy", "Mistake", "Blunder")
-                },
+                "average_cpl": round(statistics.mean(valid_cpls), 2) if valid_cpls else None,
+                "maximum_cpl": max(valid_cpls) if valid_cpls else None,
+                "counts": counts_summary,
                 "critical_moves": critical,
+                "mate_score_moves": mate_positions,
                 "limitations": [
+                    "CPL is calculated only when both evaluations are centipawn scores; mate scores are reported separately and excluded from CPL.",
                     "Move labels use Chess.com Tracker's own CPL thresholds; they are not Chess.com Game Review labels.",
-                    "Accuracy, Brilliant, Great, and Miss are not calculated by this first implementation.",
+                    "Accuracy, Brilliant, Great, and Miss are not calculated.",
                     "Only the PGN mainline is analyzed; side variations are preserved but not evaluated.",
                 ],
             }
@@ -176,7 +211,8 @@ def analyze_game(
                 completed_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 moves_analyzed=len(move_results),
                 average_cpl=summary["average_cpl"],
-                counts=summary["counts"],
+                counts=counts_summary,
+                mate_eval_count=len(mate_positions),
                 nodes=node_total,
                 result_json=json.dumps(summary, ensure_ascii=False),
                 annotated_pgn=annotated_pgn,
