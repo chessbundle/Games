@@ -68,6 +68,16 @@ def calculate_move_loss(
         }
 
     inversion = played_cp > best_cp
+    if inversion:
+        return {
+            "best_score_cp": best_cp,
+            "played_score_cp": played_cp,
+            "best_score_mate": best_mate,
+            "played_score_mate": played_mate,
+            "cpl": None,
+            "classification": "SearchInversion",
+            "score_inversion": True,
+        }
     cpl = max(0, best_cp - played_cp)
     return {
         "best_score_cp": best_cp,
@@ -76,14 +86,14 @@ def calculate_move_loss(
         "played_score_mate": played_mate,
         "cpl": cpl,
         "classification": classify_cpl(cpl),
-        "score_inversion": inversion,
+        "score_inversion": False,
     }
 
 
 def _summarize_side_moves(moves: list[dict[str, Any]]) -> dict[str, Any]:
     valid_cpls = [int(row["cpl"]) for row in moves if row.get("cpl") is not None]
     labels = Counter(row["classification"] for row in moves)
-    names = ("Best", "Excellent", "Good", "Inaccuracy", "Mistake", "Blunder")
+    names = ("Best", "Excellent", "Good", "Inaccuracy", "Mistake", "Blunder", "SearchInversion")
     return {
         "moves": len(moves),
         "cpl_moves_analyzed": len(valid_cpls),
@@ -221,7 +231,7 @@ def analyze_game(
             for node in nodes[:completed_prefix]:
                 board.push(node.move)
 
-            current_info = engine.analyse(board, chess.engine.Limit(depth=depth))
+            current_info = engine.analyse(board, depth)
             for ply_index in range(completed_prefix, len(nodes)):
                 pgn_node = nodes[ply_index]
                 mover = board.turn
@@ -242,9 +252,7 @@ def analyze_game(
                     played_info = best_info
                 else:
                     played_info = engine.analyse(
-                        board,
-                        chess.engine.Limit(depth=depth),
-                        root_moves=[played_move],
+                        board, depth, root_moves=[played_move]
                     )
 
                 loss = calculate_move_loss(
@@ -253,20 +261,10 @@ def analyze_game(
 
                 board.push(played_move)
                 is_last_ply = ply_index == len(nodes) - 1
-                if not is_last_ply:
-                    after_info = engine.analyse(
-                        board, chess.engine.Limit(depth=depth)
-                    )
-                else:
-                    after_info = None
+                after_info = engine.analyse(board, depth)
 
                 before_score = best_info["score"]
-                # For non-final plies use a normal search from the resulting position.
-                # On the final ply, preserve the same-root restricted evaluation instead.
-                if after_info is not None:
-                    after_score = after_info["score"]
-                else:
-                    after_score = played_info["score"]
+                after_score = after_info["score"]
 
                 row = {
                     "analysis_id": run_id,
@@ -291,7 +289,8 @@ def analyze_game(
                     "classification": loss["classification"],
                     "depth": int(best_info.get("depth", depth)),
                     "nodes": int(best_info.get("nodes", 0))
-                    + (0 if played_info is best_info else int(played_info.get("nodes", 0))),
+                    + (0 if played_info is best_info else int(played_info.get("nodes", 0)))
+                    + (int(after_info.get("nodes", 0)) if is_last_ply else 0),
                 }
                 db.save_move_analysis(row)
                 move_results.append(row)
@@ -299,8 +298,7 @@ def analyze_game(
                     f"{pgn_node.comment} | {_move_comment(row)}"
                     if pgn_node.comment else _move_comment(row)
                 )
-                if after_info is not None:
-                    current_info = after_info
+                current_info = after_info
                 if progress_callback:
                     progress_callback(len(move_results), len(nodes))
 
@@ -384,7 +382,7 @@ def analyze_game(
                 "score_inversions": inversion_rows,
                 "limitations": [
                     "CPL compares the best move and the played move from the same root position at the same depth; the played move is searched with root_moves.",
-                    "CPL is reported only when both candidate scores are centipawn scores; mate scores are tracked separately.",
+                    "CPL is reported only when both candidate scores are centipawn scores; mate scores are tracked separately. Search-inverted results are excluded from CPL and flagged.",
                     "Tracker CPL thresholds are project-defined and are not Chess.com Game Review labels.",
                     "Accuracy, Brilliant, Great, and Miss are not calculated.",
                     "Only standard-chess PGN mainline moves are analyzed; side variations are not engine-evaluated.",
