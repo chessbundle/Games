@@ -12,6 +12,8 @@ This is an independent tool and is not affiliated with or endorsed by Chess.com.
 - Sequential requests, descriptive User-Agent, ETag/Last-Modified caching, retry and backoff.
 - CSV, JSON and combined PGN export.
 - Per-move clock analysis from PGN `[%clk]` and `[%emt]` annotations, with JSON detail and CSV summaries. Daily Chess games are retained in the archive but excluded from this time analysis.
+- Stockfish UCI analysis of stored game PGNs, with per-ply evaluation, CPL, best move/PV, and annotated PGN.
+- Separate analysis history in SQLite and optional Notion Chess Analyses sync.
 - Optional Notion page creation for games not yet synced.
 
 ## Requirements and installation (Windows)
@@ -56,6 +58,15 @@ Daily Chess games remain in the source archive and regular exports, but are not 
 
 PGN `[%emt]` annotations are preferred because they directly state elapsed time. If only `[%clk]` annotations are present, elapsed time is derived from consecutive clock readings for simple Fischer controls such as `600+5`. Multi-period controls are not guessed. Missing timestamps remain missing; the report labels coverage as complete, partial, or unavailable.
 
+## Stockfish game analysis
+
+See [STOCKFISH_ANALYSIS.md](STOCKFISH_ANALYSIS.md) for local engine setup and the full workflow. The first implementation analyzes standard-chess mainline moves and uses Tracker-defined CPL thresholds, not Chess.com Game Review labels.
+
+Example:
+
+    chesscom-tracker analyze --game-url "https://www.chess.com/game/live/190960390066"
+    chesscom-tracker analysis-sync
+
 ## Optional Notion sync
 
 1. Create a Notion internal integration and copy its secret into .env as NOTION_TOKEN.
@@ -73,6 +84,8 @@ The Notion property names and select options must match the Chess Games schema. 
 - export: CSV, JSON and PGN.
 - notion-sync --limit 100: create up to 100 pending Notion rows.
 - time-report: calculate per-move elapsed time and clock summaries from stored non-Daily PGNs.
+- analyze --game-url URL: run a new Stockfish analysis for a collected game.
+- analysis-sync: sync completed Stockfish analyses to Notion.
 
 ## Limitations
 
