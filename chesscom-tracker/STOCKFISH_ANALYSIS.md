@@ -47,6 +47,8 @@ SQLite stores each analysis run separately and stores one row per analyzed ply. 
 
 When the original Chess Games page has been synced to Notion, a completed run can be created in the Private Chess Analyses data source and linked to that game. A repeated analysis creates a separate Notion record.
 
+Older completed runs that contain combined-side totals are automatically preserved as `provisional` when the summary schema is upgraded. They remain in SQLite but are excluded from Notion sync; run a new analysis to create an account-side summary.
+
 ## Initial classification thresholds
 
 These initial labels use project-defined centipawn-loss thresholds and are not Chess.com's proprietary Game Review classifications:
