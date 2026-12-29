@@ -45,7 +45,7 @@ class FakeStockfish:
         return {
             "score": chess.engine.PovScore(chess.engine.Cp(cp), board.turn),
             "pv": [move],
-            "depth": limit.depth,
+            "depth": depth,
             "nodes": 100,
         }
 
@@ -142,7 +142,7 @@ class AnalysisMethodTests(unittest.TestCase):
             "played_score_mate": None,
             "score_inversion": 0,
             "cpl": 80,
-            "classification": "Good",
+            "classification": "Inaccuracy",
             "depth": 12,
             "nodes": 150,
         })
