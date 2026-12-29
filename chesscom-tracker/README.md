@@ -12,7 +12,7 @@ This is an independent tool and is not affiliated with or endorsed by Chess.com.
 - Sequential requests, descriptive User-Agent, ETag/Last-Modified caching, retry and backoff.
 - CSV, JSON and combined PGN export.
 - Per-move clock analysis from PGN `[%clk]` and `[%emt]` annotations, with JSON detail and CSV summaries. Daily Chess games are retained in the archive but excluded from this time analysis.
-- Stockfish UCI analysis of stored game PGNs, with per-ply evaluation, CPL, best move/PV, and annotated PGN. BundleChess's own CPL and move labels are reported separately from the opponent's and combined game figures; mate scores are reported separately and excluded from CPL statistics. The `analysis-export` command exports detailed per-ply JSON, CSV, and annotated PGN.
+- Stockfish UCI analysis of stored game PGNs, with per-ply evaluation, CPL, best move/PV, and annotated PGN. CPL compares the unrestricted best move and the actual played move from the same root position at the same search depth; the actual move is searched with UCI `searchmoves`. BundleChess's own CPL and move labels are reported separately from the opponent's and combined game figures; mate scores are reported separately and excluded from CPL statistics. The `analysis-export` command exports detailed per-ply JSON, CSV, and annotated PGN.
 - Separate analysis history in SQLite and optional Notion Chess Analyses sync.
 - Optional Notion page creation for games not yet synced.
 
@@ -60,11 +60,33 @@ PGN `[%emt]` annotations are preferred because they directly state elapsed time.
 
 ## Stockfish game analysis
 
-See [STOCKFISH_ANALYSIS.md](STOCKFISH_ANALYSIS.md) for local engine setup and the full workflow. The first implementation analyzes standard-chess mainline moves and uses Tracker-defined CPL thresholds, not Chess.com Game Review labels. The main CPL and move-classification fields cover BundleChess's side only; opponent and combined figures remain in the analysis JSON. Mate-score positions are tracked separately and omitted from CPL averages.
+See [STOCKFISH_ANALYSIS.md](STOCKFISH_ANALYSIS.md) for local engine setup and the full workflow. The analyzer supports standard-chess mainline moves and uses Tracker-defined CPL thresholds, not Chess.com Game Review labels. For each ply, the unrestricted engine score and a restricted search of the played move are both calculated from the same pre-move board and depth; CPL is their difference from the mover's perspective. This avoids comparing unrelated positions at different effective depths. The main CPL and move-classification fields cover BundleChess's side only; opponent and combined figures remain in the analysis JSON. Mate-score positions are tracked separately and omitted from CPL averages.
 
-Example:
+Single game:
 
     chesscom-tracker analyze --game-url "https://www.chess.com/game/live/190960390066"
+
+Batch analysis (default: latest 20 eligible games not yet analyzed with the current method):
+
+    chesscom-tracker analyze-batch --limit 20 --depth 12
+
+Preview selection without running the engine:
+
+    chesscom-tracker analyze-batch --all --time-class rapid --rated-only --dry-run
+
+Analyze every eligible stored game, including friendly/unrated and Daily Chess games unless filtered out:
+
+    chesscom-tracker analyze-batch --all --depth 16
+
+Select a date range or time class:
+
+    chesscom-tracker analyze-batch --from-date 2026-01-01 --to-date 2026-12-31 --time-class blitz
+
+By default, an interrupted analysis resumes from its last saved ply, and a later batch run skips games already completed with the current analysis method. Use `--force` to create new runs for completed games or `--no-resume` to start a fresh run instead of resuming an incomplete one.
+
+Inspect and export results:
+
+    chesscom-tracker analysis-list --limit 20
     chesscom-tracker analysis-export --analysis-id 3
     chesscom-tracker analysis-sync
 
@@ -89,7 +111,9 @@ The Notion property names and select options must match the Chess Games schema. 
 - time-report: calculate per-move elapsed time and clock summaries from stored non-Daily PGNs.
 - analyze --game-url URL: run a new Stockfish analysis for a collected game.
 - analysis-export --analysis-id ID: export detailed per-ply JSON, CSV and annotated PGN.
-- analysis-sync: sync completed Stockfish analyses to Notion.
+- analyze-batch: run filtered batch analysis across stored games; supports resume and skip-completed behavior.
+- analysis-list: list recent analysis runs and their statuses.
+- analysis-sync: sync completed current-method Stockfish analyses to Notion.
 
 ## Limitations
 
