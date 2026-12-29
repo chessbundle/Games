@@ -77,6 +77,52 @@ def _time_report(db: GameDatabase, settings: Settings) -> tuple[list[str], int, 
     return [str(json_path), str(csv_path)], len(reports), excluded_daily
 
 
+def _export_analysis(analysis_store: AnalysisStore, analysis_id: int, settings: Settings) -> list[str]:
+    run = analysis_store.get_analysis_run(analysis_id)
+    if run is None:
+        raise GameAnalysisError(f"Analysis run {analysis_id} does not exist.")
+    moves = analysis_store.get_analysis_moves(analysis_id)
+    try:
+        summary = json.loads(run.get("result_json") or "{}")
+    except json.JSONDecodeError as exc:
+        raise GameAnalysisError(f"Analysis run {analysis_id} has invalid summary JSON.") from exc
+
+    settings.export_dir.mkdir(parents=True, exist_ok=True)
+    stem = f"analysis-{analysis_id}"
+    json_path = settings.export_dir / f"{stem}-details.json"
+    csv_path = settings.export_dir / f"{stem}-moves.csv"
+    pgn_path = settings.export_dir / f"{stem}-annotated.pgn"
+
+    export_summary = {
+        "analysis_run": {
+            key: run.get(key) for key in (
+                "analysis_id", "game_url", "white_username", "black_username", "my_color",
+                "engine", "engine_version", "depth", "threads", "hash_mb", "status",
+                "summary_version", "started_at", "completed_at", "moves_analyzed",
+                "average_cpl", "best_count", "excellent_count", "good_count",
+                "inaccuracy_count", "mistake_count", "blunder_count", "mate_eval_count",
+                "nodes", "error",
+            )
+        },
+        "summary": summary,
+        "moves": moves,
+    }
+    json_path.write_text(
+        json.dumps(export_summary, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    csv_fields = [
+        "ply", "move_number", "color", "san", "best_move", "best_pv",
+        "score_before_cp", "score_after_cp", "score_before_mate", "score_after_mate",
+        "cpl", "classification", "depth", "nodes", "fen_before", "fen_after",
+    ]
+    with csv_path.open("w", newline="", encoding="utf-8-sig") as handle:
+        writer = csv.DictWriter(handle, fieldnames=csv_fields, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(moves)
+    pgn_path.write_text(run.get("annotated_pgn") or "", encoding="utf-8")
+    return [str(json_path), str(csv_path), str(pgn_path)]
+
+
 def _notion_analysis_client(settings: Settings) -> NotionAnalysisClient | None:
     if not settings.notion_token or not settings.notion_analyses_data_source_id:
         return None
@@ -108,6 +154,9 @@ def build_parser() -> argparse.ArgumentParser:
     analyze.add_argument("--hash-mb", type=int, help="Override STOCKFISH_HASH_MB for this run.")
     analyze.add_argument("--no-notion", action="store_true", help="Save locally without syncing to Notion.")
 
+    analysis_export = sub.add_parser("analysis-export", help="Export one analysis run's detailed JSON, CSV and annotated PGN.")
+    analysis_export.add_argument("--analysis-id", type=int, required=True, help="Analysis run ID to export.")
+
     analysis_sync = sub.add_parser("analysis-sync", help="Sync completed Stockfish analyses to Notion.")
     analysis_sync.add_argument("--analysis-id", type=int, help="Sync one analysis run.")
     analysis_sync.add_argument("--limit", type=int, default=100, help="Maximum pending analyses to sync.")
@@ -136,6 +185,10 @@ def main() -> int:
             print(f"Analyzed {analyzed} games; excluded {excluded_daily} Daily Chess games.")
             print("Time analysis exported:")
             for path in paths:
+                print(f"  {path}")
+        elif args.command == "analysis-export":
+            print(f"Exported analysis #{args.analysis_id}:")
+            for path in _export_analysis(analysis_store, args.analysis_id, settings):
                 print(f"  {path}")
         elif args.command == "status":
             print(f"Account: {settings.username}")
@@ -188,6 +241,11 @@ def main() -> int:
                 f"Mate scores excluded: {mine['mate_eval_count']}"
             )
             print(
+                f"Opponent moves ({result['opponent_color']}): {opponent['moves']} | "
+                f"CPL calculated: {opponent['cpl_moves_analyzed']} | "
+                f"Mate scores excluded: {opponent['mate_eval_count']}"
+            )
+            print(
                 f"Average CPL — You: {mine['average_cpl']} | "
                 f"Opponent ({result['opponent_color']}): {opponent['average_cpl']} | "
                 f"Combined: {result['overall']['average_cpl']}"
@@ -199,6 +257,7 @@ def main() -> int:
                 f"{name}={count}" for name, count in opponent["counts"].items()
             ))
             print(f"Annotated PGN saved in SQLite (analysis #{result['analysis_id']}).")
+            print(f"Export details with: chesscom-tracker analysis-export --analysis-id {result['analysis_id']}")
             if not args.no_notion:
                 notion_client = _notion_analysis_client(settings)
                 if notion_client is None:
