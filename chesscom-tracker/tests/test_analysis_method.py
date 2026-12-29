@@ -22,7 +22,7 @@ class FakeStockfish:
     def __exit__(self, exc_type, exc, traceback):
         return None
 
-    def analyse(self, board, limit, root_moves=None):
+    def analyse(self, board, depth, root_moves=None):
         self.calls.append((board.fen(), tuple(root_moves or ())))
         if root_moves:
             move = list(root_moves)[0]
@@ -30,7 +30,7 @@ class FakeStockfish:
             return {
                 "score": chess.engine.PovScore(chess.engine.Cp(cp), board.turn),
                 "pv": [move],
-                "depth": limit.depth,
+                "depth": depth,
                 "nodes": 50,
             }
 
