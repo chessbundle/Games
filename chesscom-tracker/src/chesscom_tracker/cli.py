@@ -1,12 +1,18 @@
 from __future__ import annotations
+
 import argparse
 import csv
 import json
 import sys
 from datetime import datetime, timezone
+
+from .analysis import GameAnalysisError, analyze_game
+from .analysis_notion import NotionAnalysisClient, NotionAnalysisSyncError, sync_analysis, sync_pending_analyses
+from .analysis_store import AnalysisStore
 from .client import ChessComClient, ChessComError
 from .config import Settings
 from .db import GameDatabase
+from .engine import StockfishConnectionError
 from .notion import NotionClient, NotionSyncError, sync_pending_games
 from .sync import sync_games
 from .time_analysis import analyze_pgn_time, is_time_analysis_eligible
@@ -42,7 +48,6 @@ def _time_report(db: GameDatabase, settings: Settings) -> tuple[list[str], int, 
             continue
         if not game.get("pgn"):
             continue
-
         report = analyze_pgn_time(game["pgn"])
         report["game_url"] = game["game_url"]
         report["played_at"] = game.get("end_time")
@@ -72,6 +77,16 @@ def _time_report(db: GameDatabase, settings: Settings) -> tuple[list[str], int, 
     return [str(json_path), str(csv_path)], len(reports), excluded_daily
 
 
+def _notion_analysis_client(settings: Settings) -> NotionAnalysisClient | None:
+    if not settings.notion_token or not settings.notion_analyses_data_source_id:
+        return None
+    return NotionAnalysisClient(
+        settings.notion_token,
+        settings.notion_analyses_data_source_id,
+        settings.notion_api_version,
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="chesscom-tracker",
@@ -85,6 +100,17 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("time-report", help="Analyze per-move clock data in stored non-Daily PGNs.")
     notion = sub.add_parser("notion-sync", help="Create Notion rows for collected games.")
     notion.add_argument("--limit", type=int, default=100)
+
+    analyze = sub.add_parser("analyze", help="Run Stockfish analysis for one stored game.")
+    analyze.add_argument("--game-url", required=True, help="Exact Chess.com game URL stored in SQLite.")
+    analyze.add_argument("--depth", type=int, help="Override STOCKFISH_DEPTH for this run.")
+    analyze.add_argument("--threads", type=int, help="Override STOCKFISH_THREADS for this run.")
+    analyze.add_argument("--hash-mb", type=int, help="Override STOCKFISH_HASH_MB for this run.")
+    analyze.add_argument("--no-notion", action="store_true", help="Save locally without syncing to Notion.")
+
+    analysis_sync = sub.add_parser("analysis-sync", help="Sync completed Stockfish analyses to Notion.")
+    analysis_sync.add_argument("--analysis-id", type=int, help="Sync one analysis run.")
+    analysis_sync.add_argument("--limit", type=int, default=100, help="Maximum pending analyses to sync.")
     return parser
 
 
@@ -92,6 +118,7 @@ def main() -> int:
     args = build_parser().parse_args()
     settings = Settings.load()
     db = GameDatabase(settings.database_path)
+    analysis_store = AnalysisStore(db.connection)
     try:
         if args.command in {"sync", "full-sync"}:
             client = ChessComClient(settings.username, settings.user_agent)
@@ -115,6 +142,9 @@ def main() -> int:
             print(f"Database: {settings.database_path.resolve()}")
             print(f"Games stored: {db.count_games()}")
             print(f"Awaiting Notion sync: {len(db.pending_notion_games(1000000))}")
+            if settings.stockfish_path:
+                print(f"Stockfish: {settings.stockfish_path}")
+            print(f"Completed Stockfish analyses: {analysis_store.count_completed()}")
         elif args.command == "notion-sync":
             if not settings.notion_token or not settings.notion_data_source_id:
                 raise NotionSyncError(
@@ -127,8 +157,56 @@ def main() -> int:
             )
             pending, saved = sync_pending_games(db, client, args.limit)
             print(f"Notion sync complete: {saved}/{pending} pages created.")
+        elif args.command == "analyze":
+            if settings.stockfish_path is None:
+                raise ValueError("Set STOCKFISH_PATH in .env to the Stockfish executable path.")
+            game_row = db.connection.execute(
+                "SELECT * FROM games WHERE game_url=?", (args.game_url.rstrip("/"),)
+            ).fetchone()
+            game = dict(game_row) if game_row else None
+            if not game:
+                raise GameAnalysisError(
+                    "This game URL was not found in the local SQLite database. Run sync first."
+                )
+            result = analyze_game(
+                analysis_store,
+                game,
+                settings.stockfish_path,
+                depth=args.depth or settings.analysis_depth,
+                threads=args.threads or settings.analysis_threads,
+                hash_mb=args.hash_mb or settings.analysis_hash_mb,
+            )
+            print(f"Analysis #{result['analysis_id']} completed.")
+            print(f"Game: {result['white']} vs {result['black']} ({result['result']})")
+            print(f"Engine: {result['engine']} | Depth: {result['depth']} | Nodes: {result['nodes']:,}")
+            print(f"Moves analyzed: {result['moves_analyzed']} | Average CPL: {result['average_cpl']}")
+            print("Move classifications: " + ", ".join(
+                f"{name}={count}" for name, count in result["counts"].items()
+            ))
+            print(f"Annotated PGN saved in SQLite (analysis #{result['analysis_id']}).")
+            if not args.no_notion:
+                notion_client = _notion_analysis_client(settings)
+                if notion_client is None:
+                    print("Notion sync pending: configure NOTION_TOKEN and "
+                          "NOTION_CHESS_ANALYSES_DATA_SOURCE_ID in .env.")
+                else:
+                    page_id = sync_analysis(analysis_store, notion_client, int(result["analysis_id"]))
+                    print(f"Notion analysis page created: {page_id}")
+        elif args.command == "analysis-sync":
+            notion_client = _notion_analysis_client(settings)
+            if notion_client is None:
+                raise NotionAnalysisSyncError(
+                    "Set NOTION_TOKEN and NOTION_CHESS_ANALYSES_DATA_SOURCE_ID in .env."
+                )
+            if args.analysis_id is not None:
+                page_id = sync_analysis(analysis_store, notion_client, args.analysis_id)
+                print(f"Analysis #{args.analysis_id} synced to Notion: {page_id}")
+            else:
+                pending, saved = sync_pending_analyses(analysis_store, notion_client, args.limit)
+                print(f"Notion analysis sync complete: {saved}/{pending} pages created.")
         return 0
-    except (ChessComError, NotionSyncError, OSError, ValueError) as exc:
+    except (ChessComError, NotionSyncError, NotionAnalysisSyncError,
+            GameAnalysisError, StockfishConnectionError, OSError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
     finally:
