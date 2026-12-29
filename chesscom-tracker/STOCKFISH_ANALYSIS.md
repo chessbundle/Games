@@ -39,7 +39,10 @@ To save locally without attempting Notion sync:
 
 If Notion sync was not configured during analysis, retry later:
 
-    chesscom-tracker analysis-sync
+    chesscom-tracker analysis-export --analysis-id 3
+chesscom-tracker analysis-sync
+
+`analysis-export` creates three files in `exports/`: a full JSON document with the summary and every ply's position, evaluation, CPL, best move and PV; a CSV move table; and the annotated PGN.
 
 ## Stored results
 
