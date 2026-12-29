@@ -50,55 +50,96 @@ def calculate_move_loss(
     played_score: chess.engine.PovScore,
     mover: chess.Color,
 ) -> dict[str, Any]:
-    """Compare best and played moves searched from the same root position and POV."""
+    """Compare candidate moves from the mover's POV without converting mate to CPL."""
     best_cp = _score_cp(best_score, mover)
     played_cp = _score_cp(played_score, mover)
     best_mate = _score_mate(best_score, mover)
     played_mate = _score_mate(played_score, mover)
 
-    if best_cp is None or played_cp is None:
-        return {
-            "best_score_cp": best_cp,
-            "played_score_cp": played_cp,
-            "best_score_mate": best_mate,
-            "played_score_mate": played_mate,
-            "cpl": None,
-            "classification": "MateEval",
-            "score_inversion": False,
-        }
-
-    inversion = played_cp > best_cp
-    if inversion:
-        return {
-            "best_score_cp": best_cp,
-            "played_score_cp": played_cp,
-            "best_score_mate": best_mate,
-            "played_score_mate": played_mate,
-            "cpl": None,
-            "classification": "SearchInversion",
-            "score_inversion": True,
-        }
-    cpl = max(0, best_cp - played_cp)
-    return {
+    result: dict[str, Any] = {
         "best_score_cp": best_cp,
         "played_score_cp": played_cp,
         "best_score_mate": best_mate,
         "played_score_mate": played_mate,
-        "cpl": cpl,
-        "classification": classify_cpl(cpl),
+        "cpl": None,
+        "classification": "MateEval",
         "score_inversion": False,
     }
+
+    # python-chess maps mate scores to a sortable value for comparison only.
+    # This value is never presented as centipawns or included in CPL.
+    best_order = best_score.pov(mover).score(mate_score=100000)
+    played_order = played_score.pov(mover).score(mate_score=100000)
+    if best_order is None or played_order is None:
+        result["classification"] = "Unscored"
+        return result
+
+    if played_order > best_order:
+        result["classification"] = "SearchInversion"
+        result["score_inversion"] = True
+        return result
+
+    if best_mate is None and played_mate is None:
+        cpl = max(0, int(best_cp) - int(played_cp))
+        result["cpl"] = cpl
+        result["classification"] = classify_cpl(cpl)
+        return result
+
+    if best_mate is None and played_mate is not None:
+        # A centipawn best candidate followed by a move that allows the opponent
+        # to force mate is a genuine mate blunder, not a generic mate evaluation.
+        if played_mate < 0:
+            result["classification"] = "MateBlunder"
+        else:
+            result["classification"] = "SearchInversion"
+            result["score_inversion"] = True
+        return result
+
+    if best_mate is not None and played_mate is None:
+        if best_mate > 0:
+            result["classification"] = "MissedMate"
+        else:
+            # The restricted played-move search refuted an apparent forced loss.
+            result["classification"] = "SearchInversion"
+            result["score_inversion"] = True
+        return result
+
+    assert best_mate is not None and played_mate is not None
+    if best_mate > 0 and played_mate < 0:
+        result["classification"] = "MateBlunder"
+    elif best_mate < 0 and played_mate > 0:
+        result["classification"] = "SearchInversion"
+        result["score_inversion"] = True
+    elif best_mate == played_mate:
+        result["classification"] = "MateEval"
+    else:
+        # Both candidates preserve the same forced-mate outcome, but the played
+        # move changes the distance. A slower win or faster loss is a mate-distance loss.
+        result["classification"] = "MateDistanceLoss"
+    return result
 
 
 def _summarize_side_moves(moves: list[dict[str, Any]]) -> dict[str, Any]:
     valid_cpls = [int(row["cpl"]) for row in moves if row.get("cpl") is not None]
     labels = Counter(row["classification"] for row in moves)
-    names = ("Best", "Excellent", "Good", "Inaccuracy", "Mistake", "Blunder", "SearchInversion")
+    names = (
+        "Best", "Excellent", "Good", "Inaccuracy", "Mistake", "Blunder",
+        "MateBlunder", "MissedMate", "MateDistanceLoss", "MateEval",
+        "SearchInversion", "Unscored",
+    )
     return {
         "moves": len(moves),
         "cpl_moves_analyzed": len(valid_cpls),
-        "mate_eval_count": sum(row["classification"] == "MateEval" for row in moves),
-        "score_inversion_count": sum(bool(row.get("score_inversion")) for row in moves),
+        "mate_eval_count": labels.get("MateEval", 0),
+        "mate_blunder_count": labels.get("MateBlunder", 0),
+        "missed_mate_count": labels.get("MissedMate", 0),
+        "mate_distance_loss_count": labels.get("MateDistanceLoss", 0),
+        "mate_related_count": sum(
+            labels.get(name, 0)
+            for name in ("MateEval", "MateBlunder", "MissedMate", "MateDistanceLoss")
+        ),
+        "score_inversion_count": labels.get("SearchInversion", 0),
+        "unscored_count": labels.get("Unscored", 0),
         "average_cpl": round(statistics.mean(valid_cpls), 2) if valid_cpls else None,
         "median_cpl": round(statistics.median(valid_cpls), 2) if valid_cpls else None,
         "maximum_cpl": max(valid_cpls) if valid_cpls else None,
@@ -108,11 +149,30 @@ def _summarize_side_moves(moves: list[dict[str, Any]]) -> dict[str, Any]:
 
 def _move_comment(row: dict[str, Any]) -> str:
     eval_text = _format_stored_eval(row.get("score_after_cp"), row.get("score_after_mate"))
+    classification = row.get("classification")
     cpl = row.get("cpl")
-    cpl_text = f"CPL {cpl}" if cpl is not None else "CPL N/A (mate evaluation)"
+    if cpl is not None:
+        quality_text = f"CPL {cpl}"
+    elif classification == "SearchInversion":
+        quality_text = "CPL N/A (search inversion)"
+    elif classification == "MateBlunder":
+        quality_text = (
+            f"Mate blunder: allowed mate in {abs(row.get('played_score_mate') or 0)}"
+        )
+    elif classification == "MissedMate":
+        quality_text = f"Missed forced mate in {row.get('best_score_mate')} "
+    elif classification == "MateDistanceLoss":
+        quality_text = (
+            f"Mate distance loss: best {row.get('best_score_mate')}, "
+            f"played {row.get('played_score_mate')}"
+        )
+    elif classification == "Unscored":
+        quality_text = "CPL N/A (engine score unavailable)"
+    else:
+        quality_text = "Mate evaluation; no CPL"
     inversion = "; score inversion" if row.get("score_inversion") else ""
     return (
-        f"[%eval {eval_text}] SF: {row.get('classification')}; {cpl_text}; "
+        f"[%eval {eval_text}] SF: {classification}; {quality_text}; "
         f"best {row.get('best_move') or 'N/A'}{inversion}"
     )
 
@@ -246,13 +306,20 @@ def analyze_game(
                 played_move = pgn_node.move
                 played_san = board.san(played_move)
 
-                # The best move and the actual move are valued from the exact same root.
-                # If the actual move is the engine's first choice, reuse the unrestricted score.
-                best_info = current_info
+                # First identify the unrestricted top candidate. Then score BOTH
+                # candidates with identical root-move restrictions and the same depth.
+                root_probe = current_info
+                probe_pv = root_probe.get("pv") or []
+                best_move = probe_pv[0] if probe_pv else None
+                if best_move is None:
+                    raise GameAnalysisError(
+                        f"Stockfish returned no principal-variation move at ply {ply_index + 1}."
+                    )
+
+                best_info = engine.analyse(board, depth, root_moves=[best_move])
                 best_pv_moves = best_info.get("pv") or []
-                best_move = best_pv_moves[0] if best_pv_moves else None
-                best_san = board.san(best_move) if best_move is not None else None
-                best_pv_san = board.variation_san(best_pv_moves) if best_pv_moves else ""
+                best_san = board.san(best_move)
+                best_pv_san = board.variation_san(best_pv_moves) if best_pv_moves else best_san
 
                 if best_move == played_move:
                     played_info = best_info
@@ -294,9 +361,10 @@ def analyze_game(
                     "cpl": loss["cpl"],
                     "classification": loss["classification"],
                     "depth": int(best_info.get("depth", depth)),
-                    "nodes": int(best_info.get("nodes", 0))
+                    "nodes": int(root_probe.get("nodes", 0))
+                    + int(best_info.get("nodes", 0))
                     + (0 if played_info is best_info else int(played_info.get("nodes", 0)))
-                    + (int(after_info.get("nodes", 0)) if is_last_ply else 0),
+                    + int(after_info.get("nodes", 0)),
                 }
                 db.save_move_analysis(row)
                 move_results.append(row)
@@ -332,11 +400,17 @@ def analyze_game(
                     "san": row["san"],
                     "score_before_mate": row["score_before_mate"],
                     "score_after_mate": row["score_after_mate"],
+                    "best_score_cp": row["best_score_cp"],
+                    "played_score_cp": row["played_score_cp"],
                     "best_score_mate": row["best_score_mate"],
                     "played_score_mate": row["played_score_mate"],
+                    "classification": row["classification"],
+                    "best_score_mate": row["best_score_mate"],
+                    "played_score_mate": row["played_score_mate"],
+                    "classification": row["classification"],
                 }
                 for row in move_results
-                if row["classification"] == "MateEval"
+                if row["classification"] in {"MateEval", "MateBlunder", "MissedMate", "MateDistanceLoss"}
             ]
             inversion_rows = [
                 {
@@ -362,7 +436,7 @@ def analyze_game(
                 "source": "Stockfish",
                 "engine": engine_name,
                 "engine_version": engine_name,
-                "analysis_method": "same-position-root-move-v1",
+                "analysis_method": "symmetric-root-candidate-v2",
                 "depth": depth,
                 "threads": threads,
                 "hash_mb": hash_mb,
@@ -387,8 +461,9 @@ def analyze_game(
                 "mate_score_moves": mate_positions,
                 "score_inversions": inversion_rows,
                 "limitations": [
-                    "CPL compares the best move and the played move from the same root position at the same depth; the played move is searched with root_moves.",
-                    "CPL is reported only when both candidate scores are centipawn scores; mate scores are tracked separately. Search-inverted results are excluded from CPL and flagged.",
+                    "The unrestricted root search identifies a best-move candidate; both the candidate and played move are then re-searched from the same position and depth with identical single-root-move restrictions.",
+                    "CPL is calculated only when both symmetric candidate searches return centipawn scores. Mate blunders, missed mates and mate-distance losses are classified separately; no mate score is converted to CPL.",
+                    "Search inversions are flagged and excluded from CPL.",
                     "Tracker CPL thresholds are project-defined and are not Chess.com Game Review labels.",
                     "Accuracy, Brilliant, Great, and Miss are not calculated.",
                     "Only standard-chess PGN mainline moves are analyzed; side variations are not engine-evaluated.",
