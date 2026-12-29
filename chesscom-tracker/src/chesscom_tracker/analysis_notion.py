@@ -156,9 +156,9 @@ def sync_analysis(db: AnalysisStore, client: NotionAnalysisClient, analysis_id: 
         raise NotionAnalysisSyncError(
             f"Analysis run {analysis_id} is {analysis.get('status')!r}; only completed runs can be synced."
         )
-    if int(analysis.get("summary_version") or 0) < 2:
+    if int(analysis.get("summary_version") or 0) < 3 or analysis.get("analysis_method") != "same-position-root-move-v1":
         raise NotionAnalysisSyncError(
-            f"Analysis run {analysis_id} uses combined-side summary version 1; rerun analysis before syncing."
+            f"Analysis run {analysis_id} uses an outdated CPL calculation method; rerun analysis before syncing."
         )
     if analysis.get("notion_page_id"):
         return str(analysis["notion_page_id"])
