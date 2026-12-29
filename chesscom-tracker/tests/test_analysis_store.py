@@ -83,6 +83,87 @@ class AnalysisStoreTests(unittest.TestCase):
         )
         self.assertEqual(cpl["notnull"], 0)
 
+    def test_legacy_database_is_migrated_and_old_run_is_preserved_as_provisional(self):
+        self.connection.execute("DROP TABLE move_analyses")
+        self.connection.execute("DROP TABLE analysis_runs")
+        self.connection.executescript("""
+            CREATE TABLE analysis_runs (
+                analysis_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                game_url TEXT NOT NULL,
+                engine TEXT NOT NULL,
+                engine_version TEXT,
+                depth INTEGER NOT NULL,
+                threads INTEGER NOT NULL,
+                hash_mb INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                started_at TEXT NOT NULL,
+                completed_at TEXT,
+                moves_analyzed INTEGER NOT NULL DEFAULT 0,
+                average_cpl REAL,
+                best_count INTEGER NOT NULL DEFAULT 0,
+                excellent_count INTEGER NOT NULL DEFAULT 0,
+                good_count INTEGER NOT NULL DEFAULT 0,
+                inaccuracy_count INTEGER NOT NULL DEFAULT 0,
+                mistake_count INTEGER NOT NULL DEFAULT 0,
+                blunder_count INTEGER NOT NULL DEFAULT 0,
+                nodes INTEGER NOT NULL DEFAULT 0,
+                result_json TEXT,
+                annotated_pgn TEXT,
+                error TEXT,
+                notion_page_id TEXT,
+                notion_synced_at TEXT
+            );
+            CREATE TABLE move_analyses (
+                analysis_id INTEGER NOT NULL,
+                ply INTEGER NOT NULL,
+                move_number INTEGER NOT NULL,
+                color TEXT NOT NULL,
+                san TEXT NOT NULL,
+                fen_before TEXT NOT NULL,
+                fen_after TEXT NOT NULL,
+                best_move TEXT,
+                best_pv TEXT,
+                score_before_cp INTEGER,
+                score_after_cp INTEGER,
+                score_before_mate INTEGER,
+                score_after_mate INTEGER,
+                cpl INTEGER NOT NULL,
+                classification TEXT NOT NULL,
+                depth INTEGER NOT NULL,
+                nodes INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (analysis_id, ply)
+            );
+            INSERT INTO analysis_runs(
+                analysis_id,game_url,engine,engine_version,depth,threads,hash_mb,status,started_at,
+                completed_at,moves_analyzed,average_cpl
+            ) VALUES(
+                1,'https://www.chess.com/game/live/123','Stockfish 19','Stockfish 19',16,1,256,
+                'completed','2026-12-29T00:00:00+00:00','2026-12-29T00:01:00+00:00',1,870.78
+            );
+            INSERT INTO move_analyses(
+                analysis_id,ply,move_number,color,san,fen_before,fen_after,cpl,classification,depth
+            ) VALUES(1,1,1,'White','e4','start','after',87078,'Blunder',16);
+        """)
+        self.connection.commit()
+
+        migrated = AnalysisStore(self.connection)
+        run = self.connection.execute(
+            "SELECT status,mate_eval_count FROM analysis_runs WHERE analysis_id=1"
+        ).fetchone()
+        move = self.connection.execute(
+            "SELECT cpl FROM move_analyses WHERE analysis_id=1 AND ply=1"
+        ).fetchone()
+        cpl_column = next(
+            row for row in self.connection.execute("PRAGMA table_info(move_analyses)")
+            if row["name"] == "cpl"
+        )
+
+        self.assertEqual(run["status"], "provisional")
+        self.assertEqual(run["mate_eval_count"], 0)
+        self.assertEqual(move["cpl"], 87078)
+        self.assertEqual(cpl_column["notnull"], 0)
+        self.assertEqual(migrated.pending_notion_analyses(), [])
+
 
 if __name__ == "__main__":
     unittest.main()
