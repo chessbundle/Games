@@ -5,6 +5,7 @@ import chess.engine
 
 from chesscom_tracker.analysis import _score_cp
 from chesscom_tracker.classification import classify_cpl
+from chesscom_tracker.analysis import _summarize_side_moves
 
 
 class ClassificationTests(unittest.TestCase):
@@ -20,6 +21,29 @@ class ClassificationTests(unittest.TestCase):
         for cpl, expected in cases.items():
             with self.subTest(cpl=cpl):
                 self.assertEqual(classify_cpl(cpl), expected)
+
+
+    def test_side_summaries_are_independent(self):
+        moves = [
+            {"color": "White", "cpl": 10, "classification": "Best"},
+            {"color": "White", "cpl": 100, "classification": "Inaccuracy"},
+            {"color": "Black", "cpl": 50, "classification": "Good"},
+            {"color": "Black", "cpl": None, "classification": "MateEval"},
+        ]
+        white = _summarize_side_moves([move for move in moves if move["color"] == "White"])
+        black = _summarize_side_moves([move for move in moves if move["color"] == "Black"])
+
+        self.assertEqual(white["moves"], 2)
+        self.assertEqual(white["average_cpl"], 55)
+        self.assertEqual(white["mate_eval_count"], 0)
+        self.assertEqual(white["counts"]["Best"], 1)
+        self.assertEqual(white["counts"]["Inaccuracy"], 1)
+
+        self.assertEqual(black["moves"], 2)
+        self.assertEqual(black["average_cpl"], 50)
+        self.assertEqual(black["mate_eval_count"], 1)
+        self.assertEqual(black["cpl_moves_analyzed"], 1)
+        self.assertEqual(black["counts"]["Good"], 1)
 
     def test_mate_score_is_not_converted_to_fake_centipawns(self):
         score = chess.engine.PovScore(chess.engine.Mate(5), chess.WHITE)
