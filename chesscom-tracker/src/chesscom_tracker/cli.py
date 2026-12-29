@@ -101,7 +101,7 @@ def _export_analysis(analysis_store: AnalysisStore, analysis_id: int, settings: 
                 "summary_version", "analysis_method", "started_at", "completed_at", "moves_analyzed",
                 "average_cpl", "best_count", "excellent_count", "good_count",
                 "inaccuracy_count", "mistake_count", "blunder_count", "mate_eval_count",
-                "nodes", "error",
+                "score_inversion_count", "nodes", "error",
             )
         },
         "summary": summary,
