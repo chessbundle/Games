@@ -293,6 +293,7 @@ class AnalysisStore:
             UPDATE analysis_runs SET status='completed',summary_version=?,analysis_method=?,
             completed_at=?,moves_analyzed=?,average_cpl=?,best_count=?,excellent_count=?,
             good_count=?,inaccuracy_count=?,mistake_count=?,blunder_count=?,mate_eval_count=?,
+            mate_blunder_count=?,missed_mate_count=?,mate_distance_loss_count=?,
             score_inversion_count=?,nodes=?,result_json=?,annotated_pgn=?,error=NULL
             WHERE analysis_id=?
         """, (
