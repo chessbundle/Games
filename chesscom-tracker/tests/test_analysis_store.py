@@ -85,6 +85,9 @@ class AnalysisStoreTests(unittest.TestCase):
         self.assertEqual(run["status"], "completed")
         self.assertEqual(run["moves_analyzed"], 2)
         self.assertEqual(run["mate_eval_count"], 1)
+        self.assertEqual(run["mate_blunder_count"], 0)
+        self.assertEqual(run["missed_mate_count"], 0)
+        self.assertEqual(run["mate_distance_loss_count"], 0)
         self.assertEqual(run["game_notion_page_id"], "notion-game-id")
         self.assertEqual(run["my_color"], "White")
         self.assertEqual(run["summary_version"], ANALYSIS_SUMMARY_VERSION)
@@ -171,7 +174,7 @@ class AnalysisStoreTests(unittest.TestCase):
             16, 1, 256, "2026-12-29T00:00:00+00:00",
         )
         self.connection.execute(
-            "UPDATE analysis_runs SET summary_version=2,status='completed' WHERE analysis_id=?",
+            "UPDATE analysis_runs SET summary_version=3,analysis_method='same-position-root-move-v1',status='completed' WHERE analysis_id=?",
             (analysis_id,),
         )
         self.connection.commit()
@@ -181,7 +184,7 @@ class AnalysisStoreTests(unittest.TestCase):
             (analysis_id,),
         ).fetchone()
         self.assertEqual(run["status"], "provisional")
-        self.assertEqual(run["summary_version"], 2)
+        self.assertEqual(run["summary_version"], 3)
         self.assertEqual(self.store.pending_notion_analyses(), [])
         self.assertEqual(self.store.count_completed(), 0)
 
