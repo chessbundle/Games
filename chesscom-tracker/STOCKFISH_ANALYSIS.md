@@ -6,13 +6,13 @@ Install Stockfish separately. Do not copy the engine executable into this reposi
 
 Add these values to the existing local .env file:
 
-    STOCKFISH_PATH=C:\Tools\Stockfish19\stockfish-windows-x86-64.exe
+    STOCKFISH_PATH=C:\path\to\stockfish-windows-x86-64.exe
     STOCKFISH_DEPTH=16
     STOCKFISH_THREADS=1
     STOCKFISH_HASH_MB=256
-    NOTION_CHESS_ANALYSES_DATA_SOURCE_ID=52a17d58-ee96-82ed-91f5-07bd7cd9aa57
+    NOTION_CHESS_ANALYSES_DATA_SOURCE_ID=<your-private-analyses-data-source-id>
 
-The Notion data-source ID above is the Private Chess Analyses data source for this Tracker workspace. Keep it in the local .env file; do not copy it into a public example file. The real Notion integration token must remain local and must never be committed.
+Keep workspace-specific Notion data-source IDs and the real integration token in the local .env file. Do not commit them to a public repository.
 
 ## Install updated Tracker code
 
