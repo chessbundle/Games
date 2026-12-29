@@ -403,12 +403,18 @@ def main() -> int:
                 f"Moves analyzed: {result['moves_analyzed']} total | "
                 f"Your moves ({result['my_color']}): {mine['moves']} | "
                 f"CPL calculated: {mine['cpl_moves_analyzed']} | "
-                f"Mate scores excluded: {mine['mate_eval_count']}"
+                f"Mate blunders: {mine['mate_blunder_count']} | "
+                f"Missed mates: {mine['missed_mate_count']} | "
+                f"Mate-distance losses: {mine['mate_distance_loss_count']} | "
+                f"Mate evaluations: {mine['mate_eval_count']}"
             )
             print(
                 f"Opponent moves ({result['opponent_color']}): {opponent['moves']} | "
                 f"CPL calculated: {opponent['cpl_moves_analyzed']} | "
-                f"Mate scores excluded: {opponent['mate_eval_count']}"
+                f"Mate blunders: {opponent['mate_blunder_count']} | "
+                f"Missed mates: {opponent['missed_mate_count']} | "
+                f"Mate-distance losses: {opponent['mate_distance_loss_count']} | "
+                f"Mate evaluations: {opponent['mate_eval_count']}"
             )
             print(
                 f"Average CPL — You: {mine['average_cpl']} | "
