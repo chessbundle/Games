@@ -195,6 +195,7 @@ def analyze_game(
                 # rather than attaching them to a different PGN.
                 existing_run = None
                 move_results = []
+                completed_prefix = 0
             else:
                 db.resume_analysis_run(run_id)
         if not existing_run:
