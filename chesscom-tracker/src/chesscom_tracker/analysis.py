@@ -364,7 +364,7 @@ def analyze_game(
                     "nodes": int(root_probe.get("nodes", 0))
                     + int(best_info.get("nodes", 0))
                     + (0 if played_info is best_info else int(played_info.get("nodes", 0)))
-                    + int(after_info.get("nodes", 0)),
+                    + (int(after_info.get("nodes", 0)) if is_last_ply else 0),
                 }
                 db.save_move_analysis(row)
                 move_results.append(row)
