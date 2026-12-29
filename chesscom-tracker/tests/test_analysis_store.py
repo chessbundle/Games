@@ -42,17 +42,28 @@ class AnalysisStoreTests(unittest.TestCase):
             "score_before_mate": None, "score_after_mate": None,
             "cpl": 2, "classification": "Best", "depth": 16, "nodes": 1000,
         })
+        self.store.save_move_analysis({
+            "analysis_id": analysis_id, "ply": 2, "move_number": 1,
+            "color": "Black", "san": "e5", "fen_before": "after-e4",
+            "fen_after": "after-e5", "best_move": "e5", "best_pv": "e5",
+            "score_before_cp": None, "score_after_cp": None,
+            "score_before_mate": 5, "score_after_mate": 3,
+            "cpl": None, "classification": "MateEval", "depth": 16, "nodes": 900,
+        })
         self.store.complete_analysis_run(
-            analysis_id, "2026-12-29T00:01:00+00:00", 1, 2.0,
-            {"Best": 1}, 2000, '{"moves_analyzed":1}', "annotated pgn",
+            analysis_id, "2026-12-29T00:01:00+00:00", 2, 2.0,
+            {"Best": 1}, 1, 2900, '{"moves_analyzed":2}', "annotated pgn",
         )
         run = self.store.get_analysis_run(analysis_id)
         moves = self.store.get_analysis_moves(analysis_id)
         self.assertEqual(run["status"], "completed")
-        self.assertEqual(run["moves_analyzed"], 1)
+        self.assertEqual(run["moves_analyzed"], 2)
+        self.assertEqual(run["mate_eval_count"], 1)
         self.assertEqual(run["game_notion_page_id"], "notion-game-id")
         self.assertEqual(moves[0]["classification"], "Best")
         self.assertEqual(moves[0]["cpl"], 2)
+        self.assertEqual(moves[1]["classification"], "MateEval")
+        self.assertIsNone(moves[1]["cpl"])
 
     def test_analysis_schema_initialization_is_idempotent(self):
         AnalysisStore(self.connection)
@@ -64,6 +75,13 @@ class AnalysisStoreTests(unittest.TestCase):
         }
         self.assertIn("analysis_runs", names)
         self.assertIn("move_analyses", names)
+
+    def test_cpl_column_allows_null_mate_evaluations(self):
+        cpl = next(
+            row for row in self.connection.execute("PRAGMA table_info(move_analyses)")
+            if row["name"] == "cpl"
+        )
+        self.assertEqual(cpl["notnull"], 0)
 
 
 if __name__ == "__main__":
