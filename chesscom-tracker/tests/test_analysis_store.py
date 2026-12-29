@@ -15,12 +15,12 @@ class AnalysisStoreTests(unittest.TestCase):
         self.connection.execute("""
             CREATE TABLE games (
                 game_url TEXT PRIMARY KEY, notion_page_id TEXT,
-                white_username TEXT, black_username TEXT, end_time INTEGER
+                white_username TEXT, black_username TEXT, my_color TEXT, end_time INTEGER
             )
         """)
         self.connection.execute(
-            "INSERT INTO games(game_url,notion_page_id,white_username,black_username) VALUES(?,?,?,?)",
-            ("https://www.chess.com/game/live/123", "notion-game-id", "bundlechess", "opponent"),
+            "INSERT INTO games(game_url,notion_page_id,white_username,black_username,my_color) VALUES(?,?,?,?,?)",
+            ("https://www.chess.com/game/live/123", "notion-game-id", "bundlechess", "opponent", "White"),
         )
         self.connection.commit()
         self.store = AnalysisStore(self.connection)
@@ -60,6 +60,8 @@ class AnalysisStoreTests(unittest.TestCase):
         self.assertEqual(run["moves_analyzed"], 2)
         self.assertEqual(run["mate_eval_count"], 1)
         self.assertEqual(run["game_notion_page_id"], "notion-game-id")
+        self.assertEqual(run["my_color"], "White")
+        self.assertEqual(run["summary_version"], 2)
         self.assertEqual(moves[0]["classification"], "Best")
         self.assertEqual(moves[0]["cpl"], 2)
         self.assertEqual(moves[1]["classification"], "MateEval")
@@ -82,6 +84,27 @@ class AnalysisStoreTests(unittest.TestCase):
             if row["name"] == "cpl"
         )
         self.assertEqual(cpl["notnull"], 0)
+
+
+    def test_completed_combined_side_run_is_marked_provisional(self):
+        analysis_id = self.store.create_analysis_run(
+            "https://www.chess.com/game/live/123", "Stockfish 19", "Stockfish 19",
+            16, 1, 256, "2026-12-29T00:00:00+00:00",
+        )
+        self.connection.execute(
+            "UPDATE analysis_runs SET status='completed',summary_version=1 WHERE analysis_id=?",
+            (analysis_id,),
+        )
+        self.connection.commit()
+
+        AnalysisStore(self.connection)
+        run = self.connection.execute(
+            "SELECT status,summary_version FROM analysis_runs WHERE analysis_id=?",
+            (analysis_id,),
+        ).fetchone()
+        self.assertEqual(run["status"], "provisional")
+        self.assertEqual(run["summary_version"], 1)
+        self.assertEqual(self.store.pending_notion_analyses(), [])
 
     def test_legacy_database_is_migrated_and_old_run_is_preserved_as_provisional(self):
         self.connection.execute("DROP TABLE move_analyses")
