@@ -179,7 +179,8 @@ def main() -> int:
             print(f"Analysis #{result['analysis_id']} completed.")
             print(f"Game: {result['white']} vs {result['black']} ({result['result']})")
             print(f"Engine: {result['engine']} | Depth: {result['depth']} | Nodes: {result['nodes']:,}")
-            print(f"Moves analyzed: {result['moves_analyzed']} | Average CPL: {result['average_cpl']}")
+            print(f"Moves analyzed: {result['moves_analyzed']} | CPL calculated: {result['cpl_moves_analyzed']} | Mate scores excluded: {result['mate_eval_count']}")
+            print(f"Average CPL (centipawn-only positions): {result['average_cpl']}")
             print("Move classifications: " + ", ".join(
                 f"{name}={count}" for name, count in result["counts"].items()
             ))
