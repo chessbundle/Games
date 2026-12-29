@@ -12,7 +12,7 @@ This is an independent tool and is not affiliated with or endorsed by Chess.com.
 - Sequential requests, descriptive User-Agent, ETag/Last-Modified caching, retry and backoff.
 - CSV, JSON and combined PGN export.
 - Per-move clock analysis from PGN `[%clk]` and `[%emt]` annotations, with JSON detail and CSV summaries. Daily Chess games are retained in the archive but excluded from this time analysis.
-- Stockfish UCI analysis of stored game PGNs, with per-ply evaluation, CPL, best move/PV, and annotated PGN. BundleChess's own CPL and move labels are reported separately from the opponent's and combined game figures; mate scores are reported separately and excluded from CPL statistics.
+- Stockfish UCI analysis of stored game PGNs, with per-ply evaluation, CPL, best move/PV, and annotated PGN. BundleChess's own CPL and move labels are reported separately from the opponent's and combined game figures; mate scores are reported separately and excluded from CPL statistics. The `analysis-export` command exports detailed per-ply JSON, CSV, and annotated PGN.
 - Separate analysis history in SQLite and optional Notion Chess Analyses sync.
 - Optional Notion page creation for games not yet synced.
 
@@ -65,7 +65,10 @@ See [STOCKFISH_ANALYSIS.md](STOCKFISH_ANALYSIS.md) for local engine setup and th
 Example:
 
     chesscom-tracker analyze --game-url "https://www.chess.com/game/live/190960390066"
+    chesscom-tracker analysis-export --analysis-id 3
     chesscom-tracker analysis-sync
+
+The analysis export creates `exports/analysis-3-details.json`, `exports/analysis-3-moves.csv`, and `exports/analysis-3-annotated.pgn`. The JSON includes the full summary and per-ply engine data; the PGN includes engine comments.
 
 ## Optional Notion sync
 
@@ -85,6 +88,7 @@ The Notion property names and select options must match the Chess Games schema. 
 - notion-sync --limit 100: create up to 100 pending Notion rows.
 - time-report: calculate per-move elapsed time and clock summaries from stored non-Daily PGNs.
 - analyze --game-url URL: run a new Stockfish analysis for a collected game.
+- analysis-export --analysis-id ID: export detailed per-ply JSON, CSV and annotated PGN.
 - analysis-sync: sync completed Stockfish analyses to Notion.
 
 ## Limitations
