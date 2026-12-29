@@ -3,9 +3,12 @@ import unittest
 import chess
 import chess.engine
 
-from chesscom_tracker.analysis import _score_cp
+from chesscom_tracker.analysis import (
+    _score_cp,
+    _summarize_side_moves,
+    calculate_move_loss,
+)
 from chesscom_tracker.classification import classify_cpl
-from chesscom_tracker.analysis import _summarize_side_moves
 
 
 class ClassificationTests(unittest.TestCase):
@@ -22,6 +25,53 @@ class ClassificationTests(unittest.TestCase):
             with self.subTest(cpl=cpl):
                 self.assertEqual(classify_cpl(cpl), expected)
 
+    def test_same_root_best_vs_played_scores_calculate_expected_cpl(self):
+        best = chess.engine.PovScore(chess.engine.Cp(120), chess.WHITE)
+        played = chess.engine.PovScore(chess.engine.Cp(40), chess.WHITE)
+
+        result = calculate_move_loss(best, played, chess.WHITE)
+
+        self.assertEqual(result["best_score_cp"], 120)
+        self.assertEqual(result["played_score_cp"], 40)
+        self.assertEqual(result["cpl"], 80)
+        self.assertEqual(result["classification"], "Good")
+        self.assertFalse(result["score_inversion"])
+
+    def test_played_move_matching_best_move_has_zero_cpl(self):
+        best = chess.engine.PovScore(chess.engine.Cp(120), chess.WHITE)
+        result = calculate_move_loss(best, best, chess.WHITE)
+        self.assertEqual(result["cpl"], 0)
+        self.assertEqual(result["classification"], "Best")
+
+    def test_score_inversion_is_reported_not_hidden(self):
+        # The played-move search should not normally beat the unrestricted best search.
+        # If search instability creates this inversion, record it explicitly.
+        best = chess.engine.PovScore(chess.engine.Cp(40), chess.WHITE)
+        played = chess.engine.PovScore(chess.engine.Cp(90), chess.WHITE)
+
+        result = calculate_move_loss(best, played, chess.WHITE)
+
+        self.assertEqual(result["cpl"], 0)
+        self.assertTrue(result["score_inversion"])
+
+    def test_mate_score_is_not_converted_to_fake_centipawns(self):
+        score = chess.engine.PovScore(chess.engine.Mate(5), chess.WHITE)
+        self.assertIsNone(_score_cp(score, chess.WHITE))
+
+    def test_mate_candidate_scores_are_reported_separately(self):
+        best = chess.engine.PovScore(chess.engine.Mate(3), chess.WHITE)
+        played = chess.engine.PovScore(chess.engine.Mate(5), chess.WHITE)
+
+        result = calculate_move_loss(best, played, chess.WHITE)
+
+        self.assertIsNone(result["cpl"])
+        self.assertEqual(result["classification"], "MateEval")
+        self.assertEqual(result["best_score_mate"], 3)
+        self.assertEqual(result["played_score_mate"], 5)
+
+    def test_centipawn_score_is_returned_unchanged(self):
+        score = chess.engine.PovScore(chess.engine.Cp(135), chess.WHITE)
+        self.assertEqual(_score_cp(score, chess.WHITE), 135)
 
     def test_side_summaries_are_independent(self):
         moves = [
@@ -44,14 +94,6 @@ class ClassificationTests(unittest.TestCase):
         self.assertEqual(black["mate_eval_count"], 1)
         self.assertEqual(black["cpl_moves_analyzed"], 1)
         self.assertEqual(black["counts"]["Good"], 1)
-
-    def test_mate_score_is_not_converted_to_fake_centipawns(self):
-        score = chess.engine.PovScore(chess.engine.Mate(5), chess.WHITE)
-        self.assertIsNone(_score_cp(score, chess.WHITE))
-
-    def test_centipawn_score_is_returned_unchanged(self):
-        score = chess.engine.PovScore(chess.engine.Cp(135), chess.WHITE)
-        self.assertEqual(_score_cp(score, chess.WHITE), 135)
 
 
 if __name__ == "__main__":
