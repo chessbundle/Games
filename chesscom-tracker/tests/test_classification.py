@@ -1,5 +1,9 @@
 import unittest
 
+import chess
+import chess.engine
+
+from chesscom_tracker.analysis import _score_cp
 from chesscom_tracker.classification import classify_cpl
 
 
@@ -16,6 +20,14 @@ class ClassificationTests(unittest.TestCase):
         for cpl, expected in cases.items():
             with self.subTest(cpl=cpl):
                 self.assertEqual(classify_cpl(cpl), expected)
+
+    def test_mate_score_is_not_converted_to_fake_centipawns(self):
+        score = chess.engine.PovScore(chess.engine.Mate(5), chess.WHITE)
+        self.assertIsNone(_score_cp(score, chess.WHITE))
+
+    def test_centipawn_score_is_returned_unchanged(self):
+        score = chess.engine.PovScore(chess.engine.Cp(135), chess.WHITE)
+        self.assertEqual(_score_cp(score, chess.WHITE), 135)
 
 
 if __name__ == "__main__":
