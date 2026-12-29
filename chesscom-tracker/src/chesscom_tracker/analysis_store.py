@@ -5,8 +5,8 @@ from datetime import datetime, timezone
 from typing import Any
 
 
-ANALYSIS_SUMMARY_VERSION = 3
-ANALYSIS_METHOD = "same-position-root-move-v1"
+ANALYSIS_SUMMARY_VERSION = 4
+ANALYSIS_METHOD = "symmetric-root-candidate-v2"
 
 
 def _utc_now() -> str:
@@ -30,8 +30,8 @@ class AnalysisStore:
             threads INTEGER NOT NULL,
             hash_mb INTEGER NOT NULL,
             status TEXT NOT NULL DEFAULT 'running',
-            summary_version INTEGER NOT NULL DEFAULT 3,
-            analysis_method TEXT NOT NULL DEFAULT 'same-position-root-move-v1',
+            summary_version INTEGER NOT NULL DEFAULT 4,
+            analysis_method TEXT NOT NULL DEFAULT 'symmetric-root-candidate-v2',
             started_at TEXT NOT NULL,
             completed_at TEXT,
             moves_analyzed INTEGER NOT NULL DEFAULT 0,
@@ -43,6 +43,9 @@ class AnalysisStore:
             mistake_count INTEGER NOT NULL DEFAULT 0,
             blunder_count INTEGER NOT NULL DEFAULT 0,
             mate_eval_count INTEGER NOT NULL DEFAULT 0,
+            mate_blunder_count INTEGER NOT NULL DEFAULT 0,
+            missed_mate_count INTEGER NOT NULL DEFAULT 0,
+            mate_distance_loss_count INTEGER NOT NULL DEFAULT 0,
             score_inversion_count INTEGER NOT NULL DEFAULT 0,
             nodes INTEGER NOT NULL DEFAULT 0,
             result_json TEXT,
@@ -91,6 +94,9 @@ class AnalysisStore:
         }
         run_additions = {
             "mate_eval_count": "INTEGER NOT NULL DEFAULT 0",
+            "mate_blunder_count": "INTEGER NOT NULL DEFAULT 0",
+            "missed_mate_count": "INTEGER NOT NULL DEFAULT 0",
+            "mate_distance_loss_count": "INTEGER NOT NULL DEFAULT 0",
             "summary_version": "INTEGER NOT NULL DEFAULT 1",
             "analysis_method": "TEXT",
             "score_inversion_count": "INTEGER NOT NULL DEFAULT 0",
@@ -172,8 +178,8 @@ class AnalysisStore:
                     f"ALTER TABLE move_analyses ADD COLUMN {name} {declaration}"
                 )
 
-        # Summary v2 used separate sides but still calculated CPL from two different positions.
-        # Keep earlier runs as provisional; the v3 same-position method must be rerun.
+        # Previous methods used asymmetric candidate searches and did not distinguish
+        # missed mates from moves that allowed forced mate. Preserve those runs as provisional.
         self.connection.execute(
             "UPDATE analysis_runs SET status='provisional' "
             "WHERE status IN ('completed','running','failed') AND summary_version < ?",
@@ -293,7 +299,9 @@ class AnalysisStore:
             ANALYSIS_SUMMARY_VERSION, ANALYSIS_METHOD, completed_at, moves_analyzed,
             average_cpl, counts.get("Best", 0), counts.get("Excellent", 0),
             counts.get("Good", 0), counts.get("Inaccuracy", 0), counts.get("Mistake", 0),
-            counts.get("Blunder", 0), mate_eval_count, score_inversion_count, nodes,
+            counts.get("Blunder", 0), mate_eval_count,
+            counts.get("MateBlunder", 0), counts.get("MissedMate", 0),
+            counts.get("MateDistanceLoss", 0), score_inversion_count, nodes,
             result_json, annotated_pgn, analysis_id,
         ))
         self.connection.commit()
