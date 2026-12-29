@@ -58,4 +58,4 @@ These initial labels use project-defined centipawn-loss thresholds and are not C
 - Mistake: 101–200 CPL
 - Blunder: 201+ CPL
 
-Accuracy, Brilliant, Great, and Miss are not calculated by this first implementation. Only standard-chess mainline moves are analyzed. Side variations remain in the exported PGN but are not engine-evaluated.
+Accuracy, Brilliant, Great, and Miss are not calculated by this first implementation. Mate-score positions are tracked separately rather than being folded into CPL. Only standard-chess mainline moves are analyzed. Side variations remain in the exported PGN but are not engine-evaluated.
