@@ -4,6 +4,7 @@ import chess
 import chess.engine
 
 from chesscom_tracker.analysis import (
+    _move_comment,
     _score_cp,
     _summarize_side_moves,
     calculate_move_loss,
@@ -66,9 +67,76 @@ class ClassificationTests(unittest.TestCase):
         result = calculate_move_loss(best, played, chess.WHITE)
 
         self.assertIsNone(result["cpl"])
-        self.assertEqual(result["classification"], "MateEval")
+        self.assertEqual(result["classification"], "MateDistanceLoss")
         self.assertEqual(result["best_score_mate"], 3)
         self.assertEqual(result["played_score_mate"], 5)
+
+
+    def test_move_allowing_forced_mate_is_mate_blunder(self):
+        best = chess.engine.PovScore(chess.engine.Cp(183), chess.WHITE)
+        played = chess.engine.PovScore(chess.engine.Mate(-2), chess.WHITE)
+
+        result = calculate_move_loss(best, played, chess.WHITE)
+
+        self.assertIsNone(result["cpl"])
+        self.assertEqual(result["classification"], "MateBlunder")
+        self.assertEqual(result["played_score_mate"], -2)
+
+    def test_missed_forced_mate_is_distinguished(self):
+        best = chess.engine.PovScore(chess.engine.Mate(3), chess.WHITE)
+        played = chess.engine.PovScore(chess.engine.Cp(150), chess.WHITE)
+
+        result = calculate_move_loss(best, played, chess.WHITE)
+
+        self.assertEqual(result["classification"], "MissedMate")
+        self.assertIsNone(result["cpl"])
+
+    def test_faster_forced_win_is_not_a_mate_distance_loss(self):
+        best = chess.engine.PovScore(chess.engine.Mate(3), chess.WHITE)
+        played = chess.engine.PovScore(chess.engine.Mate(1), chess.WHITE)
+
+        result = calculate_move_loss(best, played, chess.WHITE)
+
+        self.assertEqual(result["classification"], "SearchInversion")
+        self.assertTrue(result["score_inversion"])
+
+    def test_shorter_survival_when_losing_is_mate_distance_loss(self):
+        best = chess.engine.PovScore(chess.engine.Mate(-5), chess.WHITE)
+        played = chess.engine.PovScore(chess.engine.Mate(-3), chess.WHITE)
+
+        result = calculate_move_loss(best, played, chess.WHITE)
+
+        self.assertEqual(result["classification"], "MateDistanceLoss")
+        self.assertIsNone(result["cpl"])
+
+    def test_search_inversion_annotation_is_not_called_mate_evaluation(self):
+        comment = _move_comment({
+            "score_after_cp": 25,
+            "score_after_mate": None,
+            "cpl": None,
+            "classification": "SearchInversion",
+            "score_inversion": True,
+            "best_move": "Nf6",
+        })
+        self.assertIn("CPL N/A (search inversion)", comment)
+        self.assertNotIn("mate evaluation", comment.lower())
+
+    def test_summary_counts_mate_events_independently(self):
+        summary = _summarize_side_moves([
+            {"color": "White", "cpl": 20, "classification": "Excellent"},
+            {"color": "White", "cpl": None, "classification": "MateBlunder"},
+            {"color": "White", "cpl": None, "classification": "MissedMate"},
+            {"color": "White", "cpl": None, "classification": "MateDistanceLoss"},
+            {"color": "White", "cpl": None, "classification": "MateEval"},
+            {"color": "White", "cpl": None, "classification": "SearchInversion"},
+        ])
+        self.assertEqual(summary["cpl_moves_analyzed"], 1)
+        self.assertEqual(summary["mate_blunder_count"], 1)
+        self.assertEqual(summary["missed_mate_count"], 1)
+        self.assertEqual(summary["mate_distance_loss_count"], 1)
+        self.assertEqual(summary["mate_eval_count"], 1)
+        self.assertEqual(summary["mate_related_count"], 4)
+        self.assertEqual(summary["score_inversion_count"], 1)
 
     def test_centipawn_score_is_returned_unchanged(self):
         score = chess.engine.PovScore(chess.engine.Cp(135), chess.WHITE)
