@@ -223,6 +223,13 @@ class AnalysisStore:
         )).fetchone()
         return dict(row) if row else None
 
+    def mark_analysis_provisional(self, analysis_id: int, reason: str) -> None:
+        self.connection.execute(
+            "UPDATE analysis_runs SET status='provisional',completed_at=?,error=? WHERE analysis_id=?",
+            (_utc_now(), reason[:4000], analysis_id),
+        )
+        self.connection.commit()
+
     def resume_analysis_run(self, analysis_id: int) -> None:
         self.connection.execute("""
             UPDATE analysis_runs SET status='running',completed_at=NULL,error=NULL
