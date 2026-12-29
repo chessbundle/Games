@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from chesscom_tracker.analysis_store import AnalysisStore
+from chesscom_tracker.analysis_store import ANALYSIS_METHOD, ANALYSIS_SUMMARY_VERSION, AnalysisStore
 
 
 class AnalysisStoreTests(unittest.TestCase):
@@ -15,15 +15,35 @@ class AnalysisStoreTests(unittest.TestCase):
         self.connection.execute("""
             CREATE TABLE games (
                 game_url TEXT PRIMARY KEY, notion_page_id TEXT,
-                white_username TEXT, black_username TEXT, my_color TEXT, end_time INTEGER
+                white_username TEXT, black_username TEXT, my_color TEXT,
+                end_time INTEGER, time_class TEXT, rated INTEGER, pgn TEXT,
+                result TEXT, opponent TEXT, opponent_rating INTEGER,
+                my_rating_before INTEGER, time_control TEXT
             )
         """)
+        self._insert_game(
+            "https://www.chess.com/game/live/123",
+            "Rapid", 0, "2026-12-29T00:00:00Z", "White",
+        )
+        self.store = AnalysisStore(self.connection)
+
+    def _insert_game(self, url, time_class, rated, played_at, my_color="White"):
+        import datetime
+        timestamp = int(datetime.datetime.fromisoformat(
+            played_at.replace("Z", "+00:00")
+        ).timestamp())
         self.connection.execute(
-            "INSERT INTO games(game_url,notion_page_id,white_username,black_username,my_color) VALUES(?,?,?,?,?)",
-            ("https://www.chess.com/game/live/123", "notion-game-id", "bundlechess", "opponent", "White"),
+            """INSERT INTO games(
+                game_url,notion_page_id,white_username,black_username,my_color,end_time,
+                time_class,rated,pgn,result,opponent,opponent_rating,my_rating_before,time_control
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                url, "notion-game-id", "bundlechess", "opponent", my_color,
+                timestamp, time_class, rated, '[Event "Test"]\n\n1. e4 e5 *\n',
+                "Loss", "opponent", 1500, 1500, "600+0",
+            ),
         )
         self.connection.commit()
-        self.store = AnalysisStore(self.connection)
 
     def tearDown(self):
         self.connection.close()
@@ -40,7 +60,10 @@ class AnalysisStoreTests(unittest.TestCase):
             "fen_after": "after-e4", "best_move": "e4", "best_pv": "e4 e5",
             "score_before_cp": 12, "score_after_cp": 10,
             "score_before_mate": None, "score_after_mate": None,
-            "cpl": 2, "classification": "Best", "depth": 16, "nodes": 1000,
+            "best_score_cp": 12, "played_score_cp": 10,
+            "best_score_mate": None, "played_score_mate": None,
+            "score_inversion": 0, "cpl": 2, "classification": "Best",
+            "depth": 16, "nodes": 1000,
         })
         self.store.save_move_analysis({
             "analysis_id": analysis_id, "ply": 2, "move_number": 1,
@@ -48,11 +71,14 @@ class AnalysisStoreTests(unittest.TestCase):
             "fen_after": "after-e5", "best_move": "e5", "best_pv": "e5",
             "score_before_cp": None, "score_after_cp": None,
             "score_before_mate": 5, "score_after_mate": 3,
-            "cpl": None, "classification": "MateEval", "depth": 16, "nodes": 900,
+            "best_score_cp": None, "played_score_cp": None,
+            "best_score_mate": 5, "played_score_mate": 3,
+            "score_inversion": 0, "cpl": None, "classification": "MateEval",
+            "depth": 16, "nodes": 900,
         })
         self.store.complete_analysis_run(
             analysis_id, "2026-12-29T00:01:00+00:00", 2, 2.0,
-            {"Best": 1}, 1, 2900, '{"moves_analyzed":2}', "annotated pgn",
+            {"Best": 1}, 1, 0, 2900, '{"moves_analyzed":2}', "annotated pgn",
         )
         run = self.store.get_analysis_run(analysis_id)
         moves = self.store.get_analysis_moves(analysis_id)
@@ -61,7 +87,8 @@ class AnalysisStoreTests(unittest.TestCase):
         self.assertEqual(run["mate_eval_count"], 1)
         self.assertEqual(run["game_notion_page_id"], "notion-game-id")
         self.assertEqual(run["my_color"], "White")
-        self.assertEqual(run["summary_version"], 2)
+        self.assertEqual(run["summary_version"], ANALYSIS_SUMMARY_VERSION)
+        self.assertEqual(run["analysis_method"], ANALYSIS_METHOD)
         self.assertEqual(moves[0]["classification"], "Best")
         self.assertEqual(moves[0]["cpl"], 2)
         self.assertEqual(moves[1]["classification"], "MateEval")
@@ -85,107 +112,78 @@ class AnalysisStoreTests(unittest.TestCase):
         )
         self.assertEqual(cpl["notnull"], 0)
 
-
-    def test_completed_combined_side_run_is_marked_provisional(self):
+    def test_incomplete_run_is_found_for_resume(self):
         analysis_id = self.store.create_analysis_run(
             "https://www.chess.com/game/live/123", "Stockfish 19", "Stockfish 19",
             16, 1, 256, "2026-12-29T00:00:00+00:00",
         )
         self.connection.execute(
-            "UPDATE analysis_runs SET status='completed',summary_version=1 WHERE analysis_id=?",
+            "UPDATE analysis_runs SET status='failed' WHERE analysis_id=?", (analysis_id,)
+        )
+        self.connection.commit()
+        found = self.store.find_resumable_run(
+            "https://www.chess.com/game/live/123", "Stockfish 19", 16, 1, 256
+        )
+        self.assertEqual(found["analysis_id"], analysis_id)
+        self.store.resume_analysis_run(analysis_id)
+        self.assertEqual(
+            self.store.get_analysis_run(analysis_id)["status"], "running"
+        )
+
+    def test_game_selection_filters_and_skips_completed_current_method(self):
+        self._insert_game(
+            "https://www.chess.com/game/daily/222", "Daily", 1,
+            "2026-12-28T00:00:00Z", "Black",
+        )
+        self._insert_game(
+            "https://www.chess.com/game/live/333", "Blitz", 1,
+            "2026-12-27T00:00:00Z", "White",
+        )
+        rows = self.store.select_games_for_analysis(limit=None)
+        self.assertEqual(len(rows), 3)
+
+        rated = self.store.select_games_for_analysis(limit=None, rated_only=True)
+        self.assertEqual(len(rated), 2)
+
+        daily = self.store.select_games_for_analysis(limit=None, time_class="daily")
+        self.assertEqual(len(daily), 1)
+        self.assertIn("/daily/", daily[0]["game_url"])
+
+        analysis_id = self.store.create_analysis_run(
+            "https://www.chess.com/game/live/123", "Stockfish 19", "Stockfish 19",
+            16, 1, 256, "2026-12-29T00:00:00+00:00",
+        )
+        self.store.complete_analysis_run(
+            analysis_id, "2026-12-29T00:01:00+00:00", 2, 1.0,
+            {"Best": 2}, 0, 0, 1000, "{}", "pgn",
+        )
+        rows_after = self.store.select_games_for_analysis(limit=None)
+        self.assertNotIn("https://www.chess.com/game/live/123", [row["game_url"] for row in rows_after])
+
+    def test_legacy_v2_runs_are_preserved_as_provisional(self):
+        self.connection.execute("""
+            CREATE TABLE analysis_runs_legacy_test (
+                summary_version INTEGER, status TEXT
+            )
+        """)
+        analysis_id = self.store.create_analysis_run(
+            "https://www.chess.com/game/live/123", "Stockfish 19", "Stockfish 19",
+            16, 1, 256, "2026-12-29T00:00:00+00:00",
+        )
+        self.connection.execute(
+            "UPDATE analysis_runs SET summary_version=2,status='completed' WHERE analysis_id=?",
             (analysis_id,),
         )
         self.connection.commit()
-
         AnalysisStore(self.connection)
         run = self.connection.execute(
             "SELECT status,summary_version FROM analysis_runs WHERE analysis_id=?",
             (analysis_id,),
         ).fetchone()
         self.assertEqual(run["status"], "provisional")
-        self.assertEqual(run["summary_version"], 1)
+        self.assertEqual(run["summary_version"], 2)
         self.assertEqual(self.store.pending_notion_analyses(), [])
-
-    def test_legacy_database_is_migrated_and_old_run_is_preserved_as_provisional(self):
-        self.connection.execute("DROP TABLE move_analyses")
-        self.connection.execute("DROP TABLE analysis_runs")
-        self.connection.executescript("""
-            CREATE TABLE analysis_runs (
-                analysis_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                game_url TEXT NOT NULL,
-                engine TEXT NOT NULL,
-                engine_version TEXT,
-                depth INTEGER NOT NULL,
-                threads INTEGER NOT NULL,
-                hash_mb INTEGER NOT NULL,
-                status TEXT NOT NULL,
-                started_at TEXT NOT NULL,
-                completed_at TEXT,
-                moves_analyzed INTEGER NOT NULL DEFAULT 0,
-                average_cpl REAL,
-                best_count INTEGER NOT NULL DEFAULT 0,
-                excellent_count INTEGER NOT NULL DEFAULT 0,
-                good_count INTEGER NOT NULL DEFAULT 0,
-                inaccuracy_count INTEGER NOT NULL DEFAULT 0,
-                mistake_count INTEGER NOT NULL DEFAULT 0,
-                blunder_count INTEGER NOT NULL DEFAULT 0,
-                nodes INTEGER NOT NULL DEFAULT 0,
-                result_json TEXT,
-                annotated_pgn TEXT,
-                error TEXT,
-                notion_page_id TEXT,
-                notion_synced_at TEXT
-            );
-            CREATE TABLE move_analyses (
-                analysis_id INTEGER NOT NULL,
-                ply INTEGER NOT NULL,
-                move_number INTEGER NOT NULL,
-                color TEXT NOT NULL,
-                san TEXT NOT NULL,
-                fen_before TEXT NOT NULL,
-                fen_after TEXT NOT NULL,
-                best_move TEXT,
-                best_pv TEXT,
-                score_before_cp INTEGER,
-                score_after_cp INTEGER,
-                score_before_mate INTEGER,
-                score_after_mate INTEGER,
-                cpl INTEGER NOT NULL,
-                classification TEXT NOT NULL,
-                depth INTEGER NOT NULL,
-                nodes INTEGER NOT NULL DEFAULT 0,
-                PRIMARY KEY (analysis_id, ply)
-            );
-            INSERT INTO analysis_runs(
-                analysis_id,game_url,engine,engine_version,depth,threads,hash_mb,status,started_at,
-                completed_at,moves_analyzed,average_cpl
-            ) VALUES(
-                1,'https://www.chess.com/game/live/123','Stockfish 19','Stockfish 19',16,1,256,
-                'completed','2026-12-29T00:00:00+00:00','2026-12-29T00:01:00+00:00',1,870.78
-            );
-            INSERT INTO move_analyses(
-                analysis_id,ply,move_number,color,san,fen_before,fen_after,cpl,classification,depth
-            ) VALUES(1,1,1,'White','e4','start','after',87078,'Blunder',16);
-        """)
-        self.connection.commit()
-
-        migrated = AnalysisStore(self.connection)
-        run = self.connection.execute(
-            "SELECT status,mate_eval_count FROM analysis_runs WHERE analysis_id=1"
-        ).fetchone()
-        move = self.connection.execute(
-            "SELECT cpl FROM move_analyses WHERE analysis_id=1 AND ply=1"
-        ).fetchone()
-        cpl_column = next(
-            row for row in self.connection.execute("PRAGMA table_info(move_analyses)")
-            if row["name"] == "cpl"
-        )
-
-        self.assertEqual(run["status"], "provisional")
-        self.assertEqual(run["mate_eval_count"], 0)
-        self.assertEqual(move["cpl"], 87078)
-        self.assertEqual(cpl_column["notnull"], 0)
-        self.assertEqual(migrated.pending_notion_analyses(), [])
+        self.assertEqual(self.store.count_completed(), 0)
 
 
 if __name__ == "__main__":
