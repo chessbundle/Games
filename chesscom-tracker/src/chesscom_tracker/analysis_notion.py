@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -37,13 +38,21 @@ class NotionAnalysisClient:
             raise NotionAnalysisSyncError(
                 "The source game has no Notion page ID. Run notion-sync for Chess Games first."
             )
-        analyzed_at = analysis.get("completed_at") or datetime.now(timezone.utc).isoformat()
+        my_color = str(analysis.get("my_color") or "").title()
+        if my_color not in {"White", "Black"}:
+            raise NotionAnalysisSyncError(
+                "The source game has no valid My Color value; refusing to sync combined-side statistics."
+            )
+        opponent_color = "Black" if my_color == "White" else "White"
+        my_moves = [item for item in moves if item.get("color") == my_color]
         cp_critical = sorted(
-            (item for item in moves if item.get("cpl") is not None),
+            (item for item in my_moves if item.get("cpl") is not None),
             key=lambda item: item["cpl"],
             reverse=True,
         )[:10]
-        mate_moves = [item for item in moves if item.get("classification") == "MateEval"]
+        mate_moves = [
+            item for item in my_moves if item.get("classification") == "MateEval"
+        ]
         critical_lines = [
             f"{item['move_number']}{'.' if item['color'] == 'White' else '...'} "
             f"{item['san']} — CPL {item['cpl']} ({item['classification']}); "
@@ -58,15 +67,23 @@ class NotionAnalysisClient:
             for item in mate_moves
         )
         critical_text = "\n".join(critical_lines)
+
+        try:
+            result_data = json.loads(analysis.get("result_json") or "{}")
+        except json.JSONDecodeError:
+            result_data = {}
+        opponent = result_data.get("opponent_side", {})
         key_findings = (
-            f"Analyzed {analysis.get('moves_analyzed', 0)} plies at depth {analysis.get('depth')}. "
-            f"CPL calculated for {analysis.get('cpl_moves_analyzed', 0)} plies; "
-            f"mate-score positions excluded: {analysis.get('mate_eval_count', 0)}. "
-            f"Average CPL: {analysis.get('average_cpl')}; "
-            f"Blunders: {analysis.get('blunder_count', 0)}, "
-            f"Mistakes: {analysis.get('mistake_count', 0)}, "
-            f"Inaccuracies: {analysis.get('inaccuracy_count', 0)}."
+            f"BundleChess played {my_color}. "
+            f"Analyzed {len(my_moves)} of the game's plies for the account owner's metrics at "
+            f"depth {analysis.get('depth')}. CPL calculated for {analysis.get('cpl_moves_analyzed', 0)} "
+            f"of the owner's plies; mate-score positions excluded: {analysis.get('mate_eval_count', 0)}. "
+            f"Owner average CPL: {analysis.get('average_cpl')}; opponent ({opponent_color}) average CPL: "
+            f"{opponent.get('average_cpl')}. Owner blunders: {analysis.get('blunder_count', 0)}, "
+            f"mistakes: {analysis.get('mistake_count', 0)}, "
+            f"inaccuracies: {analysis.get('inaccuracy_count', 0)}."
         )
+        analyzed_at = analysis.get("completed_at") or datetime.now(timezone.utc).isoformat()
         game_title = (
             f"{analysis.get('white_username') or 'White'} vs "
             f"{analysis.get('black_username') or 'Black'}"
@@ -92,15 +109,17 @@ class NotionAnalysisClient:
             "Completeness": {"select": {"name": "Partial"}},
             "Key Findings": {"rich_text": _rich_text(key_findings)},
             "Recommended Focus": {"rich_text": _rich_text(
-                "Review the highest-CPL moves and any mate-score transitions in Critical Moves."
+                "Review BundleChess's highest-CPL moves listed in Critical Moves."
             )},
             "Critical Moves": {"rich_text": _rich_text(critical_text)},
             "Annotated PGN": {"rich_text": _rich_text(analysis.get("annotated_pgn"))},
             "Raw Output": {"rich_text": _rich_text(analysis.get("result_json"))},
             "Limitations": {"rich_text": _rich_text(
-                "CPL is calculated only when both evaluations are centipawn scores; mate evaluations "
-                "are reported separately. Tracker CPL thresholds are project-defined, not Chess.com "
-                "Game Review labels. Accuracy, Brilliant, Great, and Miss are not calculated. Mainline only."
+                "Average CPL and move-class counts refer to BundleChess's side only; opponent and "
+                "combined statistics are retained separately in Raw Output. CPL is calculated only "
+                "when both evaluations are centipawn scores; mate evaluations are reported separately. "
+                "Tracker CPL thresholds are project-defined, not Chess.com Game Review labels. "
+                "Accuracy, Brilliant, Great, and Miss are not calculated. Mainline only."
             )},
         }
         payload = {
@@ -136,6 +155,10 @@ def sync_analysis(db: AnalysisStore, client: NotionAnalysisClient, analysis_id: 
     if analysis.get("status") != "completed":
         raise NotionAnalysisSyncError(
             f"Analysis run {analysis_id} is {analysis.get('status')!r}; only completed runs can be synced."
+        )
+    if int(analysis.get("summary_version") or 0) < 2:
+        raise NotionAnalysisSyncError(
+            f"Analysis run {analysis_id} uses combined-side summary version 1; rerun analysis before syncing."
         )
     if analysis.get("notion_page_id"):
         return str(analysis["notion_page_id"])
