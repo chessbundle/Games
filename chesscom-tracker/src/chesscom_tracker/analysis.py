@@ -336,7 +336,7 @@ def analyze_game(
                 is_last_ply = ply_index == len(nodes) - 1
                 after_info = engine.analyse(board, depth)
 
-                before_score = best_info["score"]
+                before_score = root_probe["score"]
                 after_score = after_info["score"]
 
                 row = {
@@ -405,9 +405,6 @@ def analyze_game(
                     "best_score_mate": row["best_score_mate"],
                     "played_score_mate": row["played_score_mate"],
                     "classification": row["classification"],
-                    "best_score_mate": row["best_score_mate"],
-                    "played_score_mate": row["played_score_mate"],
-                    "classification": row["classification"],
                 }
                 for row in move_results
                 if row["classification"] in {"MateEval", "MateBlunder", "MissedMate", "MateDistanceLoss"}
@@ -420,6 +417,9 @@ def analyze_game(
                     "san": row["san"],
                     "best_score_cp": row["best_score_cp"],
                     "played_score_cp": row["played_score_cp"],
+                    "best_score_mate": row["best_score_mate"],
+                    "played_score_mate": row["played_score_mate"],
+                    "classification": row["classification"],
                 }
                 for row in move_results if row.get("score_inversion")
             ]
@@ -447,6 +447,10 @@ def analyze_game(
                 "moves_analyzed": len(move_results),
                 "cpl_moves_analyzed": my_summary["cpl_moves_analyzed"],
                 "mate_eval_count": my_summary["mate_eval_count"],
+                "mate_blunder_count": my_summary["mate_blunder_count"],
+                "missed_mate_count": my_summary["missed_mate_count"],
+                "mate_distance_loss_count": my_summary["mate_distance_loss_count"],
+                "mate_related_count": my_summary["mate_related_count"],
                 "score_inversion_count": my_summary["score_inversion_count"],
                 "nodes": node_total,
                 "average_cpl": my_summary["average_cpl"],
