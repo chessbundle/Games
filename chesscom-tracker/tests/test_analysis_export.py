@@ -92,6 +92,27 @@ class AnalysisExportTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "does not exist"):
                 _export_analysis(FakeAnalysisStore(), 99, settings)
 
+
+    def test_batch_command_supports_all_games_and_filters(self):
+        args = build_parser().parse_args([
+            "analyze-batch", "--all", "--from-date", "2026-01-01",
+            "--to-date", "2026-12-29", "--time-class", "rapid", "--rated-only",
+        ])
+        self.assertEqual(args.command, "analyze-batch")
+        self.assertTrue(args.all)
+        self.assertEqual(args.time_class, "rapid")
+        self.assertTrue(args.rated_only)
+
+    def test_batch_default_limit_is_twenty(self):
+        args = build_parser().parse_args(["analyze-batch"])
+        self.assertFalse(args.all)
+        self.assertEqual(args.limit, 20)
+
+    def test_analysis_list_command_is_registered(self):
+        args = build_parser().parse_args(["analysis-list", "--limit", "5"])
+        self.assertEqual(args.command, "analysis-list")
+        self.assertEqual(args.limit, 5)
+
     def test_analysis_export_command_is_registered(self):
         args = build_parser().parse_args(["analysis-export", "--analysis-id", "3"])
         self.assertEqual(args.command, "analysis-export")
