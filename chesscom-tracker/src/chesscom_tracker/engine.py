@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
+import chess
 import chess.engine
 
 
@@ -57,10 +58,27 @@ class StockfishEngine:
             return "Stockfish"
         return str(self.engine.id.get("name") or "Stockfish").strip()
 
-    def analyse(self, board: chess.Board, depth: int) -> dict[str, Any]:
+    def analyse(
+        self,
+        board: chess.Board,
+        depth: int,
+        root_moves: Sequence[chess.Move] | None = None,
+    ) -> dict[str, Any]:
+        """Analyze a position at a fixed depth, optionally restricting legal root moves."""
         if self.engine is None:
             raise StockfishConnectionError("Stockfish is not running.")
+        if depth < 1 or depth > 99:
+            raise ValueError("Analysis depth must be between 1 and 99.")
+        if root_moves is not None:
+            if not root_moves:
+                raise ValueError("root_moves must contain at least one legal move.")
+            if any(move not in board.legal_moves for move in root_moves):
+                raise ValueError("root_moves contains a move that is illegal in the given position.")
         try:
-            return self.engine.analyse(board, chess.engine.Limit(depth=depth))
-        except (chess.engine.EngineError, chess.engine.EngineTerminatedError) as exc:
+            return self.engine.analyse(
+                board,
+                chess.engine.Limit(depth=depth),
+                root_moves=list(root_moves) if root_moves is not None else None,
+            )
+        except (OSError, chess.engine.EngineError, chess.engine.EngineTerminatedError) as exc:
             raise StockfishConnectionError(f"Stockfish analysis failed: {exc}") from exc
