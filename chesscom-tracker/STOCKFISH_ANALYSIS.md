@@ -73,21 +73,30 @@ Inspect analysis history and export per-move detail:
 
 The batch command also creates a consolidated CSV in exports/ with one summary row per completed game.
 
-## CPL calculation method
+## CPL and mate-event calculation method
 
-For each move, the analyzer first searches the position without restricting the root move to obtain the engine's best move and score. It then searches the same pre-move position, at the same depth, with the actual played move as the only allowed root move (python-chess root_moves=[played_move]). The two scores are compared from the mover's point of view. This is the basis for CPL.
+For each move, the analyzer first searches the pre-move position without restricting the root move. This search is used only to identify the leading candidate move and its principal variation. The analyzer then re-searches **both** the candidate best move and the move actually played, each from the exact same pre-move position, at the same depth, with the same single-root-move restriction (\`root_moves=[candidate_move]\`). If both moves are identical, their one restricted result is shared.
 
-The score of the resulting position is kept separately for the annotated PGN and evaluation history; it is not subtracted from the pre-move score to calculate CPL. If the actual move is the engine's best move, the first search result is reused. Mate scores are reported separately and are not turned into artificial centipawn values. If restricted and unrestricted searches unexpectedly invert their scores, the move receives zero CPL and the inversion is recorded for quality review.
+CPL is calculated from the mover's point of view only when both restricted candidate searches return centipawn scores. The unrestricted probe score is not used as one side of the CPL subtraction. The score of the resulting position is stored separately for the annotated PGN and evaluation history.
 
-The main run-level CPL and move classifications cover BundleChess's own side. Opponent and combined figures are retained separately. The current method is recorded as same-position-root-move-v1 (analysis summary version 3). Earlier completed versions that used different-position CPL are preserved as provisional and excluded from the current completion count and Notion synchronization; they are not deleted.
+Mate scores are never converted to artificial centipawn values. Instead, the analyzer compares the engine's mate result and distance separately:
+- \`MateBlunder\`: the played move allows a forced mate against the mover when the best candidate did not.
+- \`MissedMate\`: the best candidate forces mate for the mover, but the played move does not preserve it.
+- \`MateDistanceLoss\`: both candidates preserve the same forced-mate outcome, but the played move makes the win slower or the loss faster.
+- \`MateEval\`: both candidates have the same mate result and distance; no CPL is assigned.
+- \`SearchInversion\`: the restricted played-move score is better than the restricted best-candidate score. It is flagged and excluded from CPL pending deeper review.
+
+\`SearchInversion\` is not a mate evaluation. PGN annotations identify it as \`CPL N/A (search inversion)\`, while mate events receive distinct labels and best/played mate distances.
+
+The current method is \`symmetric-root-candidate-v2\` (analysis summary version 4). Previous v1/v2/v3 analysis runs are preserved as \`provisional\`, excluded from the current completion count, batch skip logic and Notion synchronization. They are not deleted. Re-run a game to create a v4 analysis.
 
 ## Stored results
 
-SQLite stores each analysis run separately and stores one row per analyzed ply. The move rows include before/after FEN, played SAN, engine best move, principal variation, evaluation, centipawn loss, depth, nodes, and Tracker classification. The run also stores the annotated PGN and summary JSON.
+SQLite stores each analysis run separately and stores one row per analyzed ply. The move rows include before/after FEN, played SAN, candidate best move, principal variation, root and resulting-position evaluations, CPL, mate scores, depth, nodes, and Tracker classification. Run summaries separately count MateBlunder, MissedMate, MateDistanceLoss, MateEval, and SearchInversion. The run also stores the annotated PGN and summary JSON.
 
 When the original Chess Games page has been synced to Notion, a completed run can be created in the Private Chess Analyses data source and linked to that game. A repeated analysis creates a separate Notion record.
 
-Older completed runs that contain combined-side totals are automatically preserved as `provisional` when the summary schema is upgraded. They remain in SQLite but are excluded from Notion sync; run a new analysis to create an account-side summary.
+Older completed runs that use the prior different-position or asymmetric candidate scoring are automatically preserved as `provisional` when the summary schema is upgraded. They remain in SQLite but are excluded from Notion sync; run a new analysis to create an account-side summary.
 
 ## Initial classification thresholds
 
