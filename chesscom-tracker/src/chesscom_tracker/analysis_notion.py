@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -39,15 +38,30 @@ class NotionAnalysisClient:
                 "The source game has no Notion page ID. Run notion-sync for Chess Games first."
             )
         analyzed_at = analysis.get("completed_at") or datetime.now(timezone.utc).isoformat()
-        critical = sorted(moves, key=lambda item: item.get("cpl", 0), reverse=True)[:10]
-        critical_text = "\n".join(
+        cp_critical = sorted(
+            (item for item in moves if item.get("cpl") is not None),
+            key=lambda item: item["cpl"],
+            reverse=True,
+        )[:10]
+        mate_moves = [item for item in moves if item.get("classification") == "MateEval"]
+        critical_lines = [
             f"{item['move_number']}{'.' if item['color'] == 'White' else '...'} "
             f"{item['san']} — CPL {item['cpl']} ({item['classification']}); "
             f"engine: {item.get('best_move') or 'N/A'}"
-            for item in critical
+            for item in cp_critical
+        ]
+        critical_lines.extend(
+            f"{item['move_number']}{'.' if item['color'] == 'White' else '...'} "
+            f"{item['san']} — mate score transition "
+            f"(before {item.get('score_before_mate')}, after {item.get('score_after_mate')}); "
+            "excluded from CPL"
+            for item in mate_moves
         )
+        critical_text = "\n".join(critical_lines)
         key_findings = (
             f"Analyzed {analysis.get('moves_analyzed', 0)} plies at depth {analysis.get('depth')}. "
+            f"CPL calculated for {analysis.get('cpl_moves_analyzed', 0)} plies; "
+            f"mate-score positions excluded: {analysis.get('mate_eval_count', 0)}. "
             f"Average CPL: {analysis.get('average_cpl')}; "
             f"Blunders: {analysis.get('blunder_count', 0)}, "
             f"Mistakes: {analysis.get('mistake_count', 0)}, "
@@ -75,17 +89,18 @@ class NotionAnalysisClient:
             "Inaccuracy": {"number": analysis.get("inaccuracy_count", 0)},
             "Mistake": {"number": analysis.get("mistake_count", 0)},
             "Blunder": {"number": analysis.get("blunder_count", 0)},
-            "Completeness": {"select": {"name": "Full"}},
+            "Completeness": {"select": {"name": "Partial"}},
             "Key Findings": {"rich_text": _rich_text(key_findings)},
             "Recommended Focus": {"rich_text": _rich_text(
-                "Review the highest-CPL moves listed in Critical Moves."
+                "Review the highest-CPL moves and any mate-score transitions in Critical Moves."
             )},
             "Critical Moves": {"rich_text": _rich_text(critical_text)},
             "Annotated PGN": {"rich_text": _rich_text(analysis.get("annotated_pgn"))},
             "Raw Output": {"rich_text": _rich_text(analysis.get("result_json"))},
             "Limitations": {"rich_text": _rich_text(
-                "Tracker CPL thresholds are project-defined, not Chess.com Game Review labels. "
-                "Accuracy, Brilliant, Great, and Miss are not calculated. Mainline only."
+                "CPL is calculated only when both evaluations are centipawn scores; mate evaluations "
+                "are reported separately. Tracker CPL thresholds are project-defined, not Chess.com "
+                "Game Review labels. Accuracy, Brilliant, Great, and Miss are not calculated. Mainline only."
             )},
         }
         payload = {
@@ -119,7 +134,9 @@ def sync_analysis(db: AnalysisStore, client: NotionAnalysisClient, analysis_id: 
     if not analysis:
         raise NotionAnalysisSyncError(f"Analysis run {analysis_id} does not exist.")
     if analysis.get("status") != "completed":
-        raise NotionAnalysisSyncError("Only completed analysis runs can be synced to Notion.")
+        raise NotionAnalysisSyncError(
+            f"Analysis run {analysis_id} is {analysis.get('status')!r}; only completed runs can be synced."
+        )
     if analysis.get("notion_page_id"):
         return str(analysis["notion_page_id"])
     page_id = client.create_analysis_page(analysis, db.get_analysis_moves(analysis_id))
