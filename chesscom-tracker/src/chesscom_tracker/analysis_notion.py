@@ -51,7 +51,10 @@ class NotionAnalysisClient:
             reverse=True,
         )[:10]
         mate_moves = [
-            item for item in my_moves if item.get("classification") == "MateEval"
+            item for item in my_moves
+            if item.get("classification") in {
+                "MateEval", "MateBlunder", "MissedMate", "MateDistanceLoss"
+            }
         ]
         critical_lines = [
             f"{item['move_number']}{'.' if item['color'] == 'White' else '...'} "
@@ -77,7 +80,10 @@ class NotionAnalysisClient:
             f"BundleChess played {my_color}. "
             f"Analyzed {len(my_moves)} of the game's plies for the account owner's metrics at "
             f"depth {analysis.get('depth')}. CPL calculated for {analysis.get('cpl_moves_analyzed', 0)} "
-            f"of the owner's plies; mate-score positions excluded: {analysis.get('mate_eval_count', 0)}. "
+            f"of the owner's plies; mate evaluations: {analysis.get('mate_eval_count', 0)}, "
+            f"mate blunders: {analysis.get('mate_blunder_count', 0)}, "
+            f"missed mates: {analysis.get('missed_mate_count', 0)}, "
+            f"mate-distance losses: {analysis.get('mate_distance_loss_count', 0)}. "
             f"Owner average CPL: {analysis.get('average_cpl')}; opponent ({opponent_color}) average CPL: "
             f"{opponent.get('average_cpl')}. Owner blunders: {analysis.get('blunder_count', 0)}, "
             f"mistakes: {analysis.get('mistake_count', 0)}, "
@@ -157,7 +163,7 @@ def sync_analysis(db: AnalysisStore, client: NotionAnalysisClient, analysis_id: 
         raise NotionAnalysisSyncError(
             f"Analysis run {analysis_id} is {analysis.get('status')!r}; only completed runs can be synced."
         )
-    if int(analysis.get("summary_version") or 0) < 3 or analysis.get("analysis_method") != "same-position-root-move-v1":
+    if int(analysis.get("summary_version") or 0) < 4 or analysis.get("analysis_method") != "symmetric-root-candidate-v2":
         raise NotionAnalysisSyncError(
             f"Analysis run {analysis_id} uses an outdated CPL calculation method; rerun analysis before syncing."
         )
