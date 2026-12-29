@@ -190,9 +190,9 @@ def analyze_game(
             move_results = db.get_analysis_moves(run_id)
             try:
                 completed_prefix = _validate_resume_rows(parsed, nodes, move_results)
-            except GameAnalysisError:
-                # The partial rows are preserved in their original run. Start a new run
-                # rather than attaching them to a different PGN.
+            except GameAnalysisError as exc:
+                # Preserve the mismatched partial rows for audit, but do not offer them for resume again.
+                db.mark_analysis_provisional(run_id, f"Resume rejected: {exc}")
                 existing_run = None
                 move_results = []
                 completed_prefix = 0
