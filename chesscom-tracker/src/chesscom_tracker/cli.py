@@ -179,10 +179,24 @@ def main() -> int:
             print(f"Analysis #{result['analysis_id']} completed.")
             print(f"Game: {result['white']} vs {result['black']} ({result['result']})")
             print(f"Engine: {result['engine']} | Depth: {result['depth']} | Nodes: {result['nodes']:,}")
-            print(f"Moves analyzed: {result['moves_analyzed']} | CPL calculated: {result['cpl_moves_analyzed']} | Mate scores excluded: {result['mate_eval_count']}")
-            print(f"Average CPL (centipawn-only positions): {result['average_cpl']}")
-            print("Move classifications: " + ", ".join(
-                f"{name}={count}" for name, count in result["counts"].items()
+            mine = result["my_side"]
+            opponent = result["opponent_side"]
+            print(
+                f"Moves analyzed: {result['moves_analyzed']} total | "
+                f"Your moves ({result['my_color']}): {mine['moves']} | "
+                f"CPL calculated: {mine['cpl_moves_analyzed']} | "
+                f"Mate scores excluded: {mine['mate_eval_count']}"
+            )
+            print(
+                f"Average CPL — You: {mine['average_cpl']} | "
+                f"Opponent ({result['opponent_color']}): {opponent['average_cpl']} | "
+                f"Combined: {result['overall']['average_cpl']}"
+            )
+            print("Your move classifications: " + ", ".join(
+                f"{name}={count}" for name, count in mine["counts"].items()
+            ))
+            print("Opponent classifications: " + ", ".join(
+                f"{name}={count}" for name, count in opponent["counts"].items()
             ))
             print(f"Annotated PGN saved in SQLite (analysis #{result['analysis_id']}).")
             if not args.no_notion:
