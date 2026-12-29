@@ -33,13 +33,23 @@ def _format_eval(score: chess.engine.PovScore) -> str:
     white_score = score.pov(chess.WHITE)
     mate = white_score.mate()
     if mate is not None:
-        if mate > 0:
-            return f"#{mate}"
-        if mate < 0:
-            return f"#{mate}"
-        return "#0"
+        return f"#{mate}"
     cp = white_score.score()
     return f"{(cp or 0) / 100:+.2f}"
+
+
+def _summarize_side_moves(moves: list[dict[str, Any]]) -> dict[str, Any]:
+    valid_cpls = [int(row["cpl"]) for row in moves if row.get("cpl") is not None]
+    labels = Counter(row["classification"] for row in moves)
+    names = ("Best", "Excellent", "Good", "Inaccuracy", "Mistake", "Blunder")
+    return {
+        "moves": len(moves),
+        "cpl_moves_analyzed": len(valid_cpls),
+        "mate_eval_count": sum(row["classification"] == "MateEval" for row in moves),
+        "average_cpl": round(statistics.mean(valid_cpls), 2) if valid_cpls else None,
+        "maximum_cpl": max(valid_cpls) if valid_cpls else None,
+        "counts": {name: labels.get(name, 0) for name in names},
+    }
 
 
 def analyze_game(
@@ -50,12 +60,18 @@ def analyze_game(
     threads: int = 1,
     hash_mb: int = 256,
 ) -> dict[str, Any]:
-    """Analyze every mainline ply and persist a reproducible Stockfish run."""
+    """Analyze every mainline ply, while reporting the account owner's side separately."""
     pgn_text = game.get("pgn")
     if not pgn_text:
         raise GameAnalysisError("This game has no PGN stored in SQLite.")
     if depth < 1 or depth > 99:
         raise ValueError("Analysis depth must be between 1 and 99.")
+    my_color = str(game.get("my_color") or "").strip().title()
+    if my_color not in {"White", "Black"}:
+        raise GameAnalysisError(
+            "The stored game has no valid My Color value; refusing to guess which side is BundleChess."
+        )
+    opponent_color = "Black" if my_color == "White" else "White"
 
     parsed = chess.pgn.read_game(io.StringIO(pgn_text))
     if parsed is None:
@@ -74,7 +90,6 @@ def analyze_game(
 
     run_id: int | None = None
     move_results: list[dict[str, Any]] = []
-    counts: Counter[str] = Counter()
     node_total = 0
     started_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -113,18 +128,14 @@ def analyze_game(
 
                 before_mover_cp = _score_cp(before_score, mover)
                 after_mover_cp = _score_cp(after_score, mover)
-                before_mate_mover = _score_mate(before_score, mover)
-                after_mate_mover = _score_mate(after_score, mover)
 
                 # Mate scores are not centipawns. Never coerce them into CPL.
                 if before_mover_cp is None or after_mover_cp is None:
                     cpl = None
                     classification = "MateEval"
-                    counts["MateEval"] += 1
                 else:
                     cpl = max(0, before_mover_cp - after_mover_cp)
                     classification = classify_cpl(cpl)
-                    counts[classification] += 1
 
                 row = {
                     "analysis_id": run_id,
@@ -154,9 +165,19 @@ def analyze_game(
                 pgn_node.comment = f"{pgn_node.comment} | {note}" if pgn_node.comment else note
                 current_info = after_info
 
-            valid_cpls = [row["cpl"] for row in move_results if row["cpl"] is not None]
-            critical = sorted(
-                (row for row in move_results if row["cpl"] is not None),
+            my_moves = [row for row in move_results if row["color"] == my_color]
+            opponent_moves = [row for row in move_results if row["color"] == opponent_color]
+            my_summary = _summarize_side_moves(my_moves)
+            opponent_summary = _summarize_side_moves(opponent_moves)
+            overall_summary = _summarize_side_moves(move_results)
+
+            my_critical = sorted(
+                (row for row in my_moves if row["cpl"] is not None),
+                key=lambda item: item["cpl"],
+                reverse=True,
+            )[:10]
+            opponent_critical = sorted(
+                (row for row in opponent_moves if row["cpl"] is not None),
                 key=lambda item: item["cpl"],
                 reverse=True,
             )[:10]
@@ -172,15 +193,16 @@ def analyze_game(
                 for row in move_results
                 if row["classification"] == "MateEval"
             ]
-            counts_summary = {
-                name: counts.get(name, 0)
-                for name in ("Best", "Excellent", "Good", "Inaccuracy", "Mistake", "Blunder")
-            }
+
+            # The standard Analysis fields are intentionally the account owner's figures.
+            my_counts = my_summary["counts"]
             summary = {
                 "game_url": game["game_url"],
                 "white": parsed.headers.get("White", "White"),
                 "black": parsed.headers.get("Black", "Black"),
                 "result": parsed.headers.get("Result", "*"),
+                "my_color": my_color,
+                "opponent_color": opponent_color,
                 "source": "Stockfish",
                 "engine": engine_name,
                 "engine_version": engine_name,
@@ -189,15 +211,20 @@ def analyze_game(
                 "hash_mb": hash_mb,
                 "positions_analyzed": len(move_results) + 1,
                 "moves_analyzed": len(move_results),
-                "cpl_moves_analyzed": len(valid_cpls),
-                "mate_eval_count": len(mate_positions),
+                "cpl_moves_analyzed": my_summary["cpl_moves_analyzed"],
+                "mate_eval_count": my_summary["mate_eval_count"],
                 "nodes": node_total,
-                "average_cpl": round(statistics.mean(valid_cpls), 2) if valid_cpls else None,
-                "maximum_cpl": max(valid_cpls) if valid_cpls else None,
-                "counts": counts_summary,
-                "critical_moves": critical,
+                "average_cpl": my_summary["average_cpl"],
+                "maximum_cpl": my_summary["maximum_cpl"],
+                "counts": my_counts,
+                "my_side": my_summary,
+                "opponent_side": opponent_summary,
+                "overall": overall_summary,
+                "critical_moves": my_critical,
+                "opponent_critical_moves": opponent_critical,
                 "mate_score_moves": mate_positions,
                 "limitations": [
+                    "The headline CPL and classification counts cover BundleChess's own side only; opponent and combined statistics are kept separately.",
                     "CPL is calculated only when both evaluations are centipawn scores; mate scores are reported separately and excluded from CPL.",
                     "Move labels use Chess.com Tracker's own CPL thresholds; they are not Chess.com Game Review labels.",
                     "Accuracy, Brilliant, Great, and Miss are not calculated.",
@@ -210,9 +237,9 @@ def analyze_game(
                 analysis_id=run_id,
                 completed_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 moves_analyzed=len(move_results),
-                average_cpl=summary["average_cpl"],
-                counts=counts_summary,
-                mate_eval_count=len(mate_positions),
+                average_cpl=my_summary["average_cpl"],
+                counts=my_counts,
+                mate_eval_count=my_summary["mate_eval_count"],
                 nodes=node_total,
                 result_json=json.dumps(summary, ensure_ascii=False),
                 annotated_pgn=annotated_pgn,
