@@ -51,7 +51,8 @@ class ClassificationTests(unittest.TestCase):
 
         result = calculate_move_loss(best, played, chess.WHITE)
 
-        self.assertEqual(result["cpl"], 0)
+        self.assertIsNone(result["cpl"])
+        self.assertEqual(result["classification"], "SearchInversion")
         self.assertTrue(result["score_inversion"])
 
     def test_mate_score_is_not_converted_to_fake_centipawns(self):
