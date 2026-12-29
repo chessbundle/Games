@@ -12,9 +12,12 @@ from chesscom_tracker.analysis_store import AnalysisStore
 
 
 class FakeStockfish:
+    last_instance = None
+
     def __init__(self, executable, threads=1, hash_mb=256):
         self.name = "Stockfish Test"
         self.calls = []
+        FakeStockfish.last_instance = self
 
     def __enter__(self):
         return self
@@ -26,7 +29,10 @@ class FakeStockfish:
         self.calls.append((board.fen(), tuple(root_moves or ())))
         if root_moves:
             move = list(root_moves)[0]
-            cp = 40 if board.turn == chess.WHITE else -10
+            if board.turn == chess.WHITE:
+                cp = 120 if move == chess.Move.from_uci("e2e4") else 40
+            else:
+                cp = 10
             return {
                 "score": chess.engine.PovScore(chess.engine.Cp(cp), board.turn),
                 "pv": [move],
@@ -111,7 +117,13 @@ class AnalysisMethodTests(unittest.TestCase):
         self.assertEqual(moves[0]["classification"], "Inaccuracy")
         self.assertEqual(moves[1]["cpl"], 0)
         self.assertEqual(moves[1]["classification"], "Best")
-        self.assertEqual(result["analysis_method"], "same-position-root-move-v1")
+        self.assertEqual(result["analysis_method"], "symmetric-root-candidate-v2")
+        first_root = moves[0]["fen_before"]
+        first_root_calls = [call for call in FakeStockfish.last_instance.calls if call[0] == first_root]
+        self.assertEqual(len(first_root_calls), 3)
+        self.assertEqual(first_root_calls[0][1], ())
+        self.assertEqual(first_root_calls[1][1], (chess.Move.from_uci("e2e4"),))
+        self.assertEqual(first_root_calls[2][1], (chess.Move.from_uci("d2d4"),))
 
     def test_partial_analysis_resumes_from_first_unanalyzed_ply(self):
         analysis_id = self.store.create_analysis_run(
