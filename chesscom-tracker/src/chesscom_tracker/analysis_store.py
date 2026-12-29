@@ -26,6 +26,7 @@ class AnalysisStore:
             threads INTEGER NOT NULL,
             hash_mb INTEGER NOT NULL,
             status TEXT NOT NULL DEFAULT 'running',
+            summary_version INTEGER NOT NULL DEFAULT 2,
             started_at TEXT NOT NULL,
             completed_at TEXT,
             moves_analyzed INTEGER NOT NULL DEFAULT 0,
@@ -81,6 +82,11 @@ class AnalysisStore:
             self.connection.execute(
                 "ALTER TABLE analysis_runs ADD COLUMN mate_eval_count INTEGER NOT NULL DEFAULT 0"
             )
+        if "summary_version" not in run_columns:
+            # Version 1 stored combined White+Black CPL summaries, not the account owner's figures.
+            self.connection.execute(
+                "ALTER TABLE analysis_runs ADD COLUMN summary_version INTEGER NOT NULL DEFAULT 1"
+            )
 
         move_columns = {
             row["name"]: row
@@ -89,8 +95,7 @@ class AnalysisStore:
         cpl_column = move_columns.get("cpl")
         if cpl_column is not None and int(cpl_column["notnull"]) == 1:
             # Earlier versions coerced mate scores into very large fake centipawn values.
-            # Preserve their raw rows, but mark completed runs provisional so they cannot
-            # be accidentally synced as validated analysis.
+            # Preserve raw rows but make their runs provisional.
             self.connection.execute("DROP INDEX IF EXISTS idx_move_analyses_class")
             self.connection.execute("ALTER TABLE move_analyses RENAME TO move_analyses_legacy")
             self.connection.execute("""
@@ -131,17 +136,23 @@ class AnalysisStore:
             self.connection.execute(
                 "CREATE INDEX IF NOT EXISTS idx_move_analyses_class ON move_analyses(analysis_id, classification)"
             )
-            self.connection.execute(
-                "UPDATE analysis_runs SET status='provisional' WHERE status='completed'"
-            )
+
+        # Any earlier completed run used combined-side summaries. Keep the data for reference,
+        # but do not count or sync it as a validated owner-only analysis.
+        self.connection.execute(
+            "UPDATE analysis_runs SET status='provisional' "
+            "WHERE status='completed' AND summary_version < 2"
+        )
 
     def create_analysis_run(
         self, game_url: str, engine: str, engine_version: str, depth: int,
         threads: int, hash_mb: int, started_at: str,
     ) -> int:
         cursor = self.connection.execute("""
-            INSERT INTO analysis_runs(game_url,engine,engine_version,depth,threads,hash_mb,status,started_at)
-            VALUES(?,?,?,?,?,?, 'running', ?)
+            INSERT INTO analysis_runs(
+                game_url,engine,engine_version,depth,threads,hash_mb,status,summary_version,started_at
+            )
+            VALUES(?,?,?,?,?,?, 'running', 2, ?)
         """, (game_url, engine, engine_version, depth, threads, hash_mb, started_at))
         self.connection.commit()
         return int(cursor.lastrowid)
@@ -170,7 +181,7 @@ class AnalysisStore:
         nodes: int, result_json: str, annotated_pgn: str,
     ) -> None:
         self.connection.execute("""
-            UPDATE analysis_runs SET status='completed',completed_at=?,moves_analyzed=?,average_cpl=?,
+            UPDATE analysis_runs SET status='completed',summary_version=2,completed_at=?,moves_analyzed=?,average_cpl=?,
             best_count=?,excellent_count=?,good_count=?,inaccuracy_count=?,mistake_count=?,blunder_count=?,
             mate_eval_count=?,nodes=?,result_json=?,annotated_pgn=?,error=NULL
             WHERE analysis_id=?
@@ -191,8 +202,9 @@ class AnalysisStore:
 
     def get_analysis_run(self, analysis_id: int) -> dict[str, Any] | None:
         row = self.connection.execute(
-            "SELECT ar.*,g.notion_page_id AS game_notion_page_id,g.white_username,g.black_username,g.end_time "
-            "FROM analysis_runs ar JOIN games g ON g.game_url=ar.game_url WHERE ar.analysis_id=?",
+            "SELECT ar.*,g.notion_page_id AS game_notion_page_id,g.white_username,g.black_username,"
+            "g.my_color,g.end_time FROM analysis_runs ar JOIN games g ON g.game_url=ar.game_url "
+            "WHERE ar.analysis_id=?",
             (analysis_id,),
         ).fetchone()
         return dict(row) if row else None
