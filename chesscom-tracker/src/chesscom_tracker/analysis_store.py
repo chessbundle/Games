@@ -223,6 +223,20 @@ class AnalysisStore:
         )).fetchone()
         return dict(row) if row else None
 
+    def retire_incomplete_runs(
+        self, game_url: str, engine: str, depth: int, threads: int, hash_mb: int,
+        reason: str,
+    ) -> int:
+        cursor = self.connection.execute(
+            "UPDATE analysis_runs SET status='provisional',completed_at=?,error=? "
+            "WHERE game_url=? AND engine=? AND depth=? AND threads=? AND hash_mb=? "
+            "AND summary_version=? AND analysis_method=? AND status IN ('running','failed')",
+            (_utc_now(), reason[:4000], game_url, engine, depth, threads, hash_mb,
+             ANALYSIS_SUMMARY_VERSION, ANALYSIS_METHOD),
+        )
+        self.connection.commit()
+        return int(cursor.rowcount)
+
     def mark_analysis_provisional(self, analysis_id: int, reason: str) -> None:
         self.connection.execute(
             "UPDATE analysis_runs SET status='provisional',completed_at=?,error=? WHERE analysis_id=?",
