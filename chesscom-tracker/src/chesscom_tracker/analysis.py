@@ -181,6 +181,11 @@ def analyze_game(
 
     with StockfishEngine(engine_path, threads=threads, hash_mb=hash_mb) as engine:
         engine_name = engine.name
+        if not resume:
+            db.retire_incomplete_runs(
+                game["game_url"], engine_name, depth, threads, hash_mb,
+                "Superseded by an explicitly requested fresh analysis run.",
+            )
         existing_run = (
             db.find_resumable_run(game["game_url"], engine_name, depth, threads, hash_mb)
             if resume else None
