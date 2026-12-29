@@ -12,7 +12,7 @@ This is an independent tool and is not affiliated with or endorsed by Chess.com.
 - Sequential requests, descriptive User-Agent, ETag/Last-Modified caching, retry and backoff.
 - CSV, JSON and combined PGN export.
 - Per-move clock analysis from PGN `[%clk]` and `[%emt]` annotations, with JSON detail and CSV summaries. Daily Chess games are retained in the archive but excluded from this time analysis.
-- Stockfish UCI analysis of stored game PGNs, with per-ply evaluation, CPL, best move/PV, and annotated PGN. CPL compares the unrestricted best move and the actual played move from the same root position at the same search depth; the actual move is searched with UCI `searchmoves`. BundleChess's own CPL and move labels are reported separately from the opponent's and combined game figures; mate scores are reported separately and excluded from CPL statistics. The `analysis-export` command exports detailed per-ply JSON, CSV, and annotated PGN.
+- Stockfish UCI analysis of stored game PGNs, with per-ply evaluation, CPL, best move/PV, mate-event classifications, and annotated PGN. An unrestricted search identifies a candidate best move, then both that candidate and the played move are re-searched from the same root position, depth, and single-root-move restriction. CPL is calculated only when both candidate searches return centipawn scores. Mate blunders, missed forced mates, and mate-distance losses are classified separately and never converted to CPL. BundleChess's own metrics are reported separately from the opponent's and combined game figures. The `analysis-export` command exports detailed per-ply JSON, CSV, and annotated PGN.
 - Separate analysis history in SQLite and optional Notion Chess Analyses sync.
 - Optional Notion page creation for games not yet synced.
 
@@ -60,7 +60,7 @@ PGN `[%emt]` annotations are preferred because they directly state elapsed time.
 
 ## Stockfish game analysis
 
-See [STOCKFISH_ANALYSIS.md](STOCKFISH_ANALYSIS.md) for local engine setup and the full workflow. The analyzer supports standard-chess mainline moves and uses Tracker-defined CPL thresholds, not Chess.com Game Review labels. For each ply, the unrestricted engine score and a restricted search of the played move are both calculated from the same pre-move board and depth; CPL is their difference from the mover's perspective. This avoids comparing unrelated positions at different effective depths. The main CPL and move-classification fields cover BundleChess's side only; opponent and combined figures remain in the analysis JSON. Mate-score positions are tracked separately and omitted from CPL averages.
+See [STOCKFISH_ANALYSIS.md](STOCKFISH_ANALYSIS.md) for local engine setup and the full workflow. The analyzer supports standard-chess mainline moves and uses Tracker-defined CPL thresholds, not Chess.com Game Review labels. For each ply, the unrestricted search identifies a best-move candidate. The analyzer then searches both that candidate and the played move from the same pre-move board, depth, and identical single-root-move restriction. CPL is their difference from the mover's perspective. A mate-allowing move is classified as a MateBlunder; missed forced mates, mate-distance losses, ordinary mate evaluations, and search inversions are reported separately. The main CPL and move-classification fields cover BundleChess's side only; opponent and combined figures remain in the analysis JSON.
 
 Single game:
 
