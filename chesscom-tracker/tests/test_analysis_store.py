@@ -78,16 +78,17 @@ class AnalysisStoreTests(unittest.TestCase):
         })
         self.store.complete_analysis_run(
             analysis_id, "2026-12-29T00:01:00+00:00", 2, 2.0,
-            {"Best": 1}, 1, 0, 2900, '{"moves_analyzed":2}', "annotated pgn",
+            {"Best": 1, "MateBlunder": 1, "MissedMate": 2, "MateDistanceLoss": 3},
+            1, 0, 2900, '{"moves_analyzed":2}', "annotated pgn",
         )
         run = self.store.get_analysis_run(analysis_id)
         moves = self.store.get_analysis_moves(analysis_id)
         self.assertEqual(run["status"], "completed")
         self.assertEqual(run["moves_analyzed"], 2)
         self.assertEqual(run["mate_eval_count"], 1)
-        self.assertEqual(run["mate_blunder_count"], 0)
-        self.assertEqual(run["missed_mate_count"], 0)
-        self.assertEqual(run["mate_distance_loss_count"], 0)
+        self.assertEqual(run["mate_blunder_count"], 1)
+        self.assertEqual(run["missed_mate_count"], 2)
+        self.assertEqual(run["mate_distance_loss_count"], 3)
         self.assertEqual(run["game_notion_page_id"], "notion-game-id")
         self.assertEqual(run["my_color"], "White")
         self.assertEqual(run["summary_version"], ANALYSIS_SUMMARY_VERSION)
