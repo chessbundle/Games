@@ -81,7 +81,8 @@ class NotionAnalysisClient:
             f"Owner average CPL: {analysis.get('average_cpl')}; opponent ({opponent_color}) average CPL: "
             f"{opponent.get('average_cpl')}. Owner blunders: {analysis.get('blunder_count', 0)}, "
             f"mistakes: {analysis.get('mistake_count', 0)}, "
-            f"inaccuracies: {analysis.get('inaccuracy_count', 0)}."
+            f"inaccuracies: {analysis.get('inaccuracy_count', 0)}; "
+            f"score inversions reported: {analysis.get('score_inversion_count', 0)}."
         )
         analyzed_at = analysis.get("completed_at") or datetime.now(timezone.utc).isoformat()
         game_title = (
