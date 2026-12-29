@@ -101,6 +101,7 @@ def _export_analysis(analysis_store: AnalysisStore, analysis_id: int, settings: 
                 "summary_version", "analysis_method", "started_at", "completed_at", "moves_analyzed",
                 "average_cpl", "best_count", "excellent_count", "good_count",
                 "inaccuracy_count", "mistake_count", "blunder_count", "mate_eval_count",
+                "mate_blunder_count", "missed_mate_count", "mate_distance_loss_count",
                 "score_inversion_count", "nodes", "error",
             )
         },
@@ -141,11 +142,13 @@ def _print_analysis_result(result: dict[str, object]) -> None:
     print(f"Analysis #{result['analysis_id']} completed: {result['white']} vs {result['black']}")
     print(
         f"  {result['my_color']}: avg CPL {mine['average_cpl']} "
-        f"({mine['cpl_moves_analyzed']} scored, mate {mine['mate_eval_count']})"
+        f"({mine['cpl_moves_analyzed']} CPL, mate blunders {mine['mate_blunder_count']}, "
+        f"missed mates {mine['missed_mate_count']}, distance losses {mine['mate_distance_loss_count']})"
     )
     print(
         f"  {result['opponent_color']}: avg CPL {opponent['average_cpl']} "
-        f"({opponent['cpl_moves_analyzed']} scored, mate {opponent['mate_eval_count']})"
+        f"({opponent['cpl_moves_analyzed']} CPL, mate blunders {opponent['mate_blunder_count']}, "
+        f"missed mates {opponent['missed_mate_count']}, distance losses {opponent['mate_distance_loss_count']})"
     )
     print(
         f"  classifications yours={mine['counts']} | opponent={opponent['counts']} | "
@@ -163,7 +166,8 @@ def _export_batch_summary(rows: list[dict[str, object]], settings: Settings) -> 
         "analysis_id", "game_url", "white", "black", "result", "my_color",
         "time_class", "time_control", "rated", "depth", "moves_analyzed",
         "my_average_cpl", "my_mistakes", "my_blunders", "opponent_average_cpl",
-        "opponent_mistakes", "opponent_blunders", "mate_eval_count", "score_inversion_count",
+        "opponent_mistakes", "opponent_blunders", "mate_eval_count", "mate_blunders",
+        "missed_mates", "mate_distance_losses", "score_inversion_count",
     ]
     with path.open("w", newline="", encoding="utf-8-sig") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
@@ -188,6 +192,9 @@ def _export_batch_summary(rows: list[dict[str, object]], settings: Settings) -> 
                 "opponent_mistakes": result["opponent_side"]["counts"]["Mistake"],
                 "opponent_blunders": result["opponent_side"]["counts"]["Blunder"],
                 "mate_eval_count": result["my_side"]["mate_eval_count"],
+                "mate_blunders": result["my_side"]["mate_blunder_count"],
+                "missed_mates": result["my_side"]["missed_mate_count"],
+                "mate_distance_losses": result["my_side"]["mate_distance_loss_count"],
                 "score_inversion_count": result["my_side"]["score_inversion_count"],
             })
     return str(path)
