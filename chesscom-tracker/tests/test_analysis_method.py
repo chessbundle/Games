@@ -108,7 +108,7 @@ class AnalysisMethodTests(unittest.TestCase):
         self.assertEqual(moves[0]["best_score_cp"], 120)
         self.assertEqual(moves[0]["played_score_cp"], 40)
         self.assertEqual(moves[0]["cpl"], 80)
-        self.assertEqual(moves[0]["classification"], "Good")
+        self.assertEqual(moves[0]["classification"], "Inaccuracy")
         self.assertEqual(moves[1]["cpl"], 0)
         self.assertEqual(moves[1]["classification"], "Best")
         self.assertEqual(result["analysis_method"], "same-position-root-move-v1")
