@@ -138,6 +138,12 @@ def _validate_resume_rows(
             raise GameAnalysisError(
                 f"Saved partial analysis has a different starting position at ply {index + 1}."
             )
+        board_after = board.copy()
+        board_after.push(node.move)
+        if row.get("fen_after") != board_after.fen():
+            raise GameAnalysisError(
+                f"Saved partial analysis has a different resulting position at ply {index + 1}."
+            )
         node.comment = (
             f"{node.comment} | {_move_comment(row)}" if node.comment else _move_comment(row)
         )
